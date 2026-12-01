@@ -138,7 +138,7 @@ void main() {
 }`;
 // A point is a glow, an aircraft seen from above and turned the way it flies,
 // a flash, a ring, a delta-winged attack drone or a quadcopter drone, each
-// drone turned the way it flies, or a drone's shadow; or a transport aircraft, or its shadow. (An aircraft has a dark edge so that it is
+// drone turned the way it flies, or a drone's shadow; or a transport aircraft, or its shadow; or a parachute or the soldier under it. (An aircraft has a dark edge so that it is
 // seen on pale ground; a drone, dark itself, a pale one so that it is seen on dark.)
 const POINT_FRAGMENT = `#version 300 es
 precision mediump float;
@@ -167,6 +167,33 @@ vec2 transport(vec2 q, float grow) {
   float there = max(max(body, wing), max(max(engine, tail), props * 0.45));
   float light = engine > 0.5 ? 0.7 : body > 0.5 ? 1.25 : props > 0.5 ? 2.2 : tail > 0.5 ? 1.0 : 0.9;
   return vec2(there, light);
+}
+// A parachute's canopy, upright (its top toward the way it is turned): a dome
+// with a scalloped hem, its panels marked by darker seams, light at its crown.
+vec2 canopy(vec2 q, float grow) {
+  vec2 c = vec2(q.x + 0.2, q.y);
+  float dome = step((c.y / (0.95 + grow)) * (c.y / (0.95 + grow)) + (c.x / (0.72 + grow)) * (c.x / (0.72 + grow)), 1.0);
+  float hem = step(-0.08 * abs(sin(q.y * 7.85)) - grow, c.x);
+  float there = dome * hem;
+  float a = atan(c.y, max(c.x, 0.001));
+  float seam = step(abs(fract(a / 0.3927 + 0.5) - 0.5), 0.09);
+  float light = seam > 0.5 ? 0.7 : c.x > 0.5 ? 1.25 : 1.0;
+  return vec2(there, light);
+}
+// A soldier hanging from his parachute, upright: head, body, arms up to the
+// risers, legs hanging.
+float segment(vec2 q, vec2 a, vec2 b, float w) {
+  vec2 ab = b - a;
+  float t = clamp(dot(q - a, ab) / dot(ab, ab), 0.0, 1.0);
+  return step(length(q - a - ab * t), w);
+}
+vec2 soldier(vec2 q, float grow) {
+  vec2 m = vec2(q.x, abs(q.y));
+  float head = step(length(q - vec2(0.56, 0.0)), 0.17 + grow);
+  float body = step(abs(q.y), 0.15 + grow) * step(-0.12 - grow, q.x) * step(q.x, 0.38 + grow);
+  float arms = segment(m, vec2(0.3, 0.12), vec2(0.72, 0.42), 0.07 + grow);
+  float legs = segment(m, vec2(-0.08, 0.07), vec2(-0.72, 0.2), 0.08 + grow);
+  return vec2(max(max(head, body), max(arms, legs)), head > 0.5 ? 1.3 : 1.0);
 }
 // A delta-winged attack drone seen from above: a long body with a rounded
 // nose, a swept wing with cropped tips, upright fins at the tips, and the blur
@@ -221,15 +248,19 @@ void main() {
     // A drone (4, 5), or its shadow on the ground (6, 7); a transport aircraft (8), or its shadow (9).
     // A shadow has no edge and no shading.
     vec2 q = vec2(dot(p, v_way), dot(p, vec2(-v_way.y, v_way.x)));
-    bool carrier = v_shape > 7.5;
+    // A parachute's canopy (10), with a dark hem rather than a pale one; a soldier hanging from it (11).
+    bool chute = v_shape > 9.5 && v_shape < 10.5;
+    bool man = v_shape > 10.5;
+    bool carrier = v_shape > 7.5 && v_shape < 9.5;
     bool delta = v_shape < 4.5 || (v_shape > 5.5 && v_shape < 6.5);
-    bool shadow = (v_shape > 5.5 && v_shape < 7.5) || v_shape > 8.5;
-    vec2 inner = carrier ? transport(q, 0.0) : delta ? deltaDrone(q, 0.0) : quadDrone(q, 0.0);
+    bool shadow = (v_shape > 5.5 && v_shape < 7.5) || (v_shape > 8.5 && v_shape < 9.5);
+    vec2 inner = man ? soldier(q, 0.0) : chute ? canopy(q, 0.0) : carrier ? transport(q, 0.0) : delta ? deltaDrone(q, 0.0) : quadDrone(q, 0.0);
     if (shadow) {
       seen = inner.x;
     } else {
-      vec2 edge = carrier ? transport(q, 0.07) : delta ? deltaDrone(q, 0.08) : quadDrone(q, 0.08);
-      tint = inner.x > 0.01 ? min(tint * inner.y, vec3(1.0)) : vec3(0.86, 0.88, 0.9);
+      vec2 edge = man ? soldier(q, 0.09) : chute ? canopy(q, 0.07) : carrier ? transport(q, 0.07) : delta ? deltaDrone(q, 0.08) : quadDrone(q, 0.08);
+      vec3 rim = chute ? tint * 0.4 : vec3(0.86, 0.88, 0.9);
+      tint = inner.x > 0.01 ? min(tint * inner.y, vec3(1.0)) : rim;
       seen = max(inner.x, edge.x * 0.9);
     }
   }

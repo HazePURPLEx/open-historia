@@ -220,7 +220,7 @@ export const PULSES_SHOWN_MOST = 4;
 // they jump from on a flat map (px, drawn leaning north as fireworks are), how
 // far the wind carries them (km, and at least px), how large a canopy is drawn
 // (px), and how long they are seen on the ground after landing (s).
-export const CHUTES = Object.freeze({ each: 7, zoneKm: 22, zonePx: 60, past: 0.1, opens: 0.35, falls: 3.4, highPx: 34, lean: 0.75, driftKm: 4, driftPx: 12, px: 12, stay: 2.6 });
+export const CHUTES = Object.freeze({ each: 7, zoneKm: 22, zonePx: 60, past: 0.1, opens: 0.35, falls: 3.4, highPx: 34, lean: 0.75, driftKm: 4, driftPx: 12, px: 17, man: 9, stay: 2.6 });
 // A prank bomb's burst: how far it flings its confetti (km, and at least px),
 // how many pieces and streamers, and how long it is seen (s).
 export const PRANK = Object.freeze({ km: 26, px: 64, pieces: 90, streamers: 10, lasts: 6.5 });
@@ -283,6 +283,8 @@ export const GRAVITY_LASTS = GRAVITY_SNAP + Math.max(GRAVITY.scarFor, GRAVITY.ri
 export const DRONE_SHAPE = Object.freeze({ delta: 4, quad: 5, shadowOf: 2 });
 // A transport aircraft's shape, and its shadow's (see strikeCustomLayer.js); and how much larger it is drawn than a bomber.
 export const TRANSPORT_SHAPE = Object.freeze({ plane: 8, shadow: 9, larger: 1.3 });
+// A parachute's canopy and the soldier under it (see strikeCustomLayer.js).
+export const CHUTE_SHAPE = Object.freeze({ canopy: 10, soldier: 11 });
 export const DRONE_PX = Object.freeze({ single: 28, wave: 21, swarm: 17 });
 const DRONE_SHADOW_PX = 6;
 // A drone strike of more than one: the most drawn, how long after each other
@@ -369,9 +371,9 @@ const COLOURS = {
   ember: [1, 0.62, 0.18],
   void: [0.01, 0.01, 0.025],
   transport: [0.5, 0.54, 0.5],
-  canopy: [0.93, 0.94, 0.88],
-  canopyEdge: [0.2, 0.24, 0.18],
-  soldier: [0.16, 0.2, 0.12],
+  canopy: [0.56, 0.6, 0.4],
+  rigging: [0.22, 0.24, 0.18],
+  soldier: [0.26, 0.29, 0.2],
   dust: [0.78, 0.7, 0.55],
   voidRim: [0.86, 0.95, 1],
   voidGlow: [0.28, 0.62, 1],
@@ -1557,20 +1559,35 @@ const chutesFrom = (items, plan, entry, share, place, scale) => {
       const up = plan.flat ? placeFrom(under, 0, high * (1 - falling) * CHUTES.lean) : under;
       const at = [up[0], up[1], plan.flat ? 2 : 2 + height];
       const open = easeOut(clamp(since / CHUTES.opens, 0, 1));
-      const size = CHUTES.px * (0.35 + 0.65 * open);
+      const size = CHUTES.px * (0.3 + 0.7 * open);
+      const px = scale || 0.5;
       items.points.push({ at: [under[0], under[1], 0], size: size * 0.8, shape: 0, colour: COLOURS.shadow, alpha: 0.25 * open, what: "chuteShadow" });
-      const below = plan.flat ? placeFrom(at, 180, size * 0.55 * (scale || 0.5)) : at;
-      items.points.push({ at: [below[0], below[1], Math.max(2, at[2] - 0.3)], size: 4, shape: 2, colour: COLOURS.soldier, alpha: 1, what: "soldier" });
-      items.points.push({ at, size: size + 2, shape: 2, colour: COLOURS.canopyEdge, alpha: 0.9 * open, what: "canopy" });
-      items.points.push({ at, size, shape: 2, colour: COLOURS.canopy, alpha: open, what: "canopy" });
+      // The soldier hangs below the canopy (south of it, as seen from the south; on a globe, lower).
+      const below = plan.flat ? placeFrom(at, 180, (size * 0.5 + CHUTES.man * 0.5) * px) : at;
+      const hangs = [below[0], below[1], plan.flat ? 2 : Math.max(2, at[2] - 0.4)];
+      const upright = (place) => { const north = placeFrom(place, 0, px); return [north[0], north[1], place[2]]; };
+      // Its rigging: lines from the hem down to his shoulders.
+      if (open > 0.3) {
+        const hem = placeFrom(at, 180, size * 0.18 * px);
+        for (const side of [-1, -0.35, 0.35, 1]) {
+          const edge = placeFrom(hem, 90 * Math.sign(side), Math.abs(side) * size * 0.45 * px);
+          const shoulder = placeFrom(hangs, 0, CHUTES.man * 0.3 * px);
+          items.ribbons.push({ points: [[edge[0], edge[1], at[2]], [shoulder[0], shoulder[1], hangs[2]]], width: 0.9, colour: COLOURS.rigging, from: 0.7 * open, to: 0.7 * open, what: "rigging" });
+        }
+      }
+      items.points.push({ at: hangs, toward: upright(hangs), size: CHUTES.man, shape: CHUTE_SHAPE.soldier, colour: COLOURS.soldier, alpha: 1, what: "soldier" });
+      items.points.push({ at, toward: upright(at), size, shape: CHUTE_SHAPE.canopy, colour: COLOURS.canopy, alpha: open, what: "canopy" });
       continue;
     }
     // Landed: a puff of dust, the canopy lying beside him, and the soldier there.
     const down = since - CHUTES.falls;
     if (down < 0.7) items.points.push({ at: [under[0], under[1], 2], size: 8 + 14 * easeOut(down / 0.7), shape: 0, colour: COLOURS.dust, alpha: 0.7 * (1 - down / 0.7), what: "landing" });
-    const lying = placeFrom(under, wind, drift * 0.12);
-    items.points.push({ at: [lying[0], lying[1], 1], size: CHUTES.px * 0.6, shape: 2, colour: COLOURS.canopy, alpha: 0.6 * left * (1 - clamp(down / 1.5, 0, 0.6)), what: "canopy" });
-    items.points.push({ at: [under[0], under[1], 2], size: 5, shape: 2, colour: COLOURS.soldier, alpha: left, what: "soldier" });
+    // (The canopy lies crumpled downwind of him, and he stands.)
+    const px = scale || 0.5;
+    const lying = placeFrom(under, wind, CHUTES.px * 0.6 * px);
+    items.points.push({ at: [lying[0], lying[1], 1], size: CHUTES.px * 0.55, shape: 2, colour: COLOURS.canopy, alpha: 0.8 * left * (1 - clamp(down / 1.5, 0, 0.5)), what: "canopy" });
+    const north = placeFrom(under, 0, px);
+    items.points.push({ at: [under[0], under[1], 2], toward: [north[0], north[1], 2], size: CHUTES.man, shape: CHUTE_SHAPE.soldier, colour: COLOURS.soldier, alpha: left, what: "soldier" });
   }
 };
 
