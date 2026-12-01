@@ -62,12 +62,12 @@ const NEW_UPDATES = [
     channel: "beta",
     banners: [
       {
-        title: "New strikes on the map, and fireworks",
+        title: "New strikes on the map, paratroopers and fireworks",
         items: [
           "A beam from the sky burns into its target, and an electromagnetic pulse puts the lights out until the power comes back.",
           "A prank bomb bursts into glitter and confetti, and a firework display lights up the sky over a city.",
-          "Chemical, smoke and incendiary missiles leave a drifting cloud where they land: green gas, grey smoke or a burning red haze.",
-          "White phosphorus bursts above its target and rains burning streamers down before its white smoke rolls in.",
+          "Chemical, smoke, incendiary and white phosphorus strikes leave drifting clouds of green gas, grey smoke, red haze or white smoke.",
+          "Paratroopers jump from transport aircraft over their target and drift down by parachute.",
           "Attack drones come alone, in a wave hitting one after another, or as a swarm of quadcopters circling their target before they dive on it. Those shot down burst in the air.",
           "A gravity bomb caves its target in, dragging the lights round it into a black core, then snaps back in a vast shock wave that leaves a black scar.",
         ],

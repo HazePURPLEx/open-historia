@@ -21,6 +21,13 @@
 // lifts. One that is stopped breaks on a shield that ripples, and the lights
 // stay on.
 //
+// PARATROOPERS fly in as a bombing run does, in transport aircraft; as each
+// comes over the drop zone a stick of soldiers jumps from it, their canopies
+// opening one after another behind it. They sway down, drifting with the wind,
+// their shadows closing in under them, and land scattered round the target,
+// each with a puff of dust, the canopy collapsing beside him; for a while they
+// stay there, gathered. An aircraft shot down drops nobody.
+//
 // A PRANK BOMB flies as a missile does, and where it lands it pops into a
 // great burst of glitter and confetti: pieces of every colour flung out and
 // fluttering down, twinkling as they turn, curling streamers, and a gold
@@ -78,7 +85,7 @@
 // Pure, and nothing here is left to chance twice: the same strike is the same
 // spectacle every time it is played.
 
-import { cloudOf, fliesAsAircraft, isBeam, isFireworks, isGravity, isNuclear, isPrank, isPulse, isSwarm } from "../../runtime/strikes.js";
+import { cloudOf, fliesAsAircraft, isBeam, isFireworks, isGravity, isNuclear, isParatroopers, isPrank, isPulse, isSwarm } from "../../runtime/strikes.js";
 import { mapKm, mapOffset } from "../../../server/mapDistance.js";
 import { currentMapMeasure } from "../../runtime/mapMeasure.js";
 
@@ -208,6 +215,12 @@ export const CLOUD = Object.freeze({
 });
 export const CLOUD_LASTS = CLOUD.grows + CLOUD.hangs + CLOUD.thins;
 export const PULSES_SHOWN_MOST = 4;
+// Paratroopers: how many jump from each aircraft, over how long a stretch
+// before and past the target they jump (km, and at least px), how long a canopy takes to open and to come down (s), how high
+// they jump from on a flat map (px, drawn leaning north as fireworks are), how
+// far the wind carries them (km, and at least px), how large a canopy is drawn
+// (px), and how long they are seen on the ground after landing (s).
+export const CHUTES = Object.freeze({ each: 7, zoneKm: 22, zonePx: 60, past: 0.1, opens: 0.35, falls: 3.4, highPx: 34, lean: 0.75, driftKm: 4, driftPx: 12, px: 12, stay: 2.6 });
 // A prank bomb's burst: how far it flings its confetti (km, and at least px),
 // how many pieces and streamers, and how long it is seen (s).
 export const PRANK = Object.freeze({ km: 26, px: 64, pieces: 90, streamers: 10, lasts: 6.5 });
@@ -353,6 +366,10 @@ const COLOURS = {
   incendiaryHeart: [0.7, 0.1, 0.05],
   ember: [1, 0.62, 0.18],
   void: [0.01, 0.01, 0.025],
+  canopy: [0.93, 0.94, 0.88],
+  canopyEdge: [0.2, 0.24, 0.18],
+  soldier: [0.16, 0.2, 0.12],
+  dust: [0.78, 0.7, 0.55],
   voidRim: [0.86, 0.95, 1],
   voidGlow: [0.28, 0.62, 1],
   drone: [0.24, 0.25, 0.27],
@@ -570,6 +587,7 @@ export const planStrike = (strike, { from, to, flat = false, kmPerPixel = 0 } = 
     cloud: aircraft ? "" : cloudOf(strike.weapon),
     gravity: !aircraft && isGravity(strike.weapon),
     prank: !aircraft && isPrank(strike.weapon),
+    paratroopers: isParatroopers(strike.weapon),
     flat: flat === true,
     from: [from[0], from[1]],
     to: [to[0], to[1]],
@@ -582,7 +600,7 @@ export const planStrike = (strike, { from, to, flat = false, kmPerPixel = 0 } = 
     bomber,
     hits: through.length > 0,
     // (Long enough for the last blast to be seen out, and for what was shot down to have fallen.)
-    lasts: last + Math.max(through.length > 0 ? (nuclear ? NUCLEAR.glowFor : isGravity(strike.weapon) && !aircraft ? GRAVITY_LASTS : isPrank(strike.weapon) && !aircraft ? PRANK.lasts : cloudOf(strike.weapon) && !aircraft ? CLOUD_LASTS + (cloudOf(strike.weapon) === "phosphorus" ? CLOUD.smokeAfter : 0) : 1.8) : 1.2, down > 0 ? AFTER_INTERCEPTION : 0),
+    lasts: last + Math.max(through.length > 0 ? (isParatroopers(strike.weapon) ? CHUTES.falls + CHUTES.stay : nuclear ? NUCLEAR.glowFor : isGravity(strike.weapon) && !aircraft ? GRAVITY_LASTS : isPrank(strike.weapon) && !aircraft ? PRANK.lasts : cloudOf(strike.weapon) && !aircraft ? CLOUD_LASTS + (cloudOf(strike.weapon) === "phosphorus" ? CLOUD.smokeAfter : 0) : 1.8) : 1.2, down > 0 ? AFTER_INTERCEPTION : 0),
   };
 };
 
@@ -1486,6 +1504,10 @@ export const strikeItemsAt = (plan, seconds, { kmPerPixel = 0 } = {}) => {
       nuclearBlast(items, plan.to, (fell - 1) * NUCLEAR_BOMB_FALLS, scale);
       continue;
     }
+    if (plan.paratroopers) {
+      chutesFrom(items, plan, entry, share, place, scale);
+      continue;
+    }
     // A stick of bombs from each, let go as it comes over and bursting where they fall.
     for (let bomb = 0; bomb < BOMBS; bomb += 1) {
       const from = BOMB_FROM + bomb * BOMB_GAP;
@@ -1497,6 +1519,54 @@ export const strikeItemsAt = (plan, seconds, { kmPerPixel = 0 } = {}) => {
     }
   }
   return items;
+};
+
+// The paratroopers from one aircraft, now that it is `share` of its way along
+// (`place(share)` is where it is then).
+const chutesFrom = (items, plan, entry, share, place, scale) => {
+  const high = CHUTES.highPx * (scale || 0.5);
+  const drift = Math.max(CHUTES.driftKm, CHUTES.driftPx * scale);
+  const wind = chance(plan.id, 0, "wind") * 360;
+  // (The stretch they jump over, as shares of its way: from a little before the target to a little past it.)
+  const zone = Math.max(CHUTES.zoneKm, CHUTES.zonePx * scale) / Math.max(plan.km, 1);
+  const first = Math.max(0.5, 1 - zone);
+  const last = 1 + zone * CHUTES.past;
+  for (let man = 0; man < CHUTES.each; man += 1) {
+    const jumps = first + ((last - first) * man) / Math.max(1, CHUTES.each - 1);
+    const since = (share - jumps) * entry.flight;
+    if (since < 0) continue;
+    const key = (what) => chance(plan.id, entry.index * 100 + man, what);
+    const out = place(jumps);
+    const landsAt = placeFrom(placeFrom(out, wind, drift * (0.6 + 0.8 * key("drift"))), key("scatter") * 360, drift * 0.5 * key("scatterBy"));
+    const falling = clamp(since / CHUTES.falls, 0, 1);
+    const ground = [out[0] + (unwrap(landsAt[0], out[0]) - out[0]) * falling, out[1] + (landsAt[1] - out[1]) * falling];
+    const sway = Math.sin(since * 2.2 + man) * drift * 0.12 * (1 - falling);
+    const under = placeFrom(ground, wind + 90, sway);
+    // (A stick stays together on the ground, and goes from sight together: after its last man is down, and a while.)
+    const lastDown = (last - jumps) * entry.flight + CHUTES.falls;
+    const left = since < CHUTES.falls ? 1 : 1 - clamp((since - lastDown - CHUTES.stay + 0.8) / 0.8, 0, 1);
+    if (left <= 0) continue;
+    if (since < CHUTES.falls) {
+      // Coming down: the canopy, the soldier hanging under it (south of it, as he is seen from the south), its shadow.
+      const height = plan.flat ? high * (1 - falling) : Math.max(0, (out[2] ?? 3) * (1 - falling));
+      const up = plan.flat ? placeFrom(under, 0, high * (1 - falling) * CHUTES.lean) : under;
+      const at = [up[0], up[1], plan.flat ? 2 : 2 + height];
+      const open = easeOut(clamp(since / CHUTES.opens, 0, 1));
+      const size = CHUTES.px * (0.35 + 0.65 * open);
+      items.points.push({ at: [under[0], under[1], 0], size: size * 0.8, shape: 0, colour: COLOURS.shadow, alpha: 0.25 * open, what: "chuteShadow" });
+      const below = plan.flat ? placeFrom(at, 180, size * 0.55 * (scale || 0.5)) : at;
+      items.points.push({ at: [below[0], below[1], Math.max(2, at[2] - 0.3)], size: 4, shape: 2, colour: COLOURS.soldier, alpha: 1, what: "soldier" });
+      items.points.push({ at, size: size + 2, shape: 2, colour: COLOURS.canopyEdge, alpha: 0.9 * open, what: "canopy" });
+      items.points.push({ at, size, shape: 2, colour: COLOURS.canopy, alpha: open, what: "canopy" });
+      continue;
+    }
+    // Landed: a puff of dust, the canopy lying beside him, and the soldier there.
+    const down = since - CHUTES.falls;
+    if (down < 0.7) items.points.push({ at: [under[0], under[1], 2], size: 8 + 14 * easeOut(down / 0.7), shape: 0, colour: COLOURS.dust, alpha: 0.7 * (1 - down / 0.7), what: "landing" });
+    const lying = placeFrom(under, wind, drift * 0.12);
+    items.points.push({ at: [lying[0], lying[1], 1], size: CHUTES.px * 0.6, shape: 2, colour: COLOURS.canopy, alpha: 0.6 * left * (1 - clamp(down / 1.5, 0, 0.6)), what: "canopy" });
+    items.points.push({ at: [under[0], under[1], 2], size: 5, shape: 2, colour: COLOURS.soldier, alpha: left, what: "soldier" });
+  }
 };
 
 // What is seen of a beam (planBeam) `seconds` after it began.
