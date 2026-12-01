@@ -19,7 +19,7 @@
 //   weapon   "silo missile" | "submarine missile" | "missile strike"
 //            | "nuclear bomber" | "bombing run" | "orbital beam" | "emp burst"
 //            | "chemical missile" | "smoke missile" | "incendiary missile" | "white phosphorus"
-//            | "drone strike" | "drone swarm" | "gravity bomb"
+//            | "drone strike" | "drone swarm" | "gravity bomb" | "shield dome"
 //   count    how many missiles, aircraft, beams or pulses
 //   down     how many of them were intercepted (a beam: deflected) before they got there
 //   spreadKm how wide the bombs of a bombing run scatter round the place, in km, where
@@ -34,7 +34,7 @@
 
 import { isStrategicMarker, markerFamilyOf } from "./markerFamily.js";
 
-export const STRIKE_WEAPONS = Object.freeze(["silo missile", "submarine missile", "missile strike", "nuclear bomber", "bombing run", "orbital beam", "emp burst", "chemical missile", "smoke missile", "incendiary missile", "white phosphorus", "drone strike", "drone swarm", "gravity bomb"]);
+export const STRIKE_WEAPONS = Object.freeze(["silo missile", "submarine missile", "missile strike", "nuclear bomber", "bombing run", "orbital beam", "emp burst", "chemical missile", "smoke missile", "incendiary missile", "white phosphorus", "drone strike", "drone swarm", "gravity bomb", "shield dome"]);
 // Which of them are nuclear, which fly as aircraft, which come down as a beam, which burst as a pulse, which leave a
 // cloud where they land (and of what), and which are plain missiles.
 export const NUCLEAR_WEAPONS = Object.freeze(["silo missile", "submarine missile", "nuclear bomber"]);
@@ -43,6 +43,8 @@ export const BEAM_WEAPONS = Object.freeze(["orbital beam"]);
 export const PULSE_WEAPONS = Object.freeze(["emp burst"]);
 export const SWARM_WEAPONS = Object.freeze(["drone strike", "drone swarm"]);
 export const GRAVITY_WEAPONS = Object.freeze(["gravity bomb"]);
+// A shield dome is no weapon: it is raised over a place by its side, and what strikes there that turn breaks on it.
+export const SHIELD_WEAPONS = Object.freeze(["shield dome"]);
 export const CLOUD_WEAPONS = Object.freeze({ "chemical missile": "chemical", "smoke missile": "smoke", "incendiary missile": "incendiary", "white phosphorus": "phosphorus" });
 // The most a strike is said to be of, the most strikes a turn adds, and the most the world keeps.
 export const STRIKE_COUNT_MOST = 500;
@@ -64,6 +66,7 @@ export const isBeam = (weapon) => BEAM_WEAPONS.includes(weapon);
 export const isPulse = (weapon) => PULSE_WEAPONS.includes(weapon);
 export const isSwarm = (weapon) => SWARM_WEAPONS.includes(weapon);
 export const isGravity = (weapon) => GRAVITY_WEAPONS.includes(weapon);
+export const isShield = (weapon) => SHIELD_WEAPONS.includes(weapon);
 // The cloud a missile leaves where it lands ("chemical" | "smoke" | "incendiary" | "phosphorus"), or "" for none.
 export const cloudOf = (weapon) => (Object.hasOwn(CLOUD_WEAPONS, weapon) ? CLOUD_WEAPONS[weapon] : "");
 
