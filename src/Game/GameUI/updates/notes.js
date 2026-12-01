@@ -54,6 +54,60 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // The arsenal: the strikes after the orbital beam, in runtime/strikes.js (STRIKE_WEAPONS), each drawn by
+    // Map/strikeScene.js (and its shapes by Map/strikeCustomLayer.js); the story is told them in Game/AI/gameplay.js.
+    id: "2026-12-arsenal",
+    kind: "major",
+    date: "2026-12-01",
+    channel: "beta",
+    banners: [
+      {
+        theme: "arsenal",
+        title: "The Arsenal",
+        subtitle: "Thirteen new strikes on the map",
+        lead: "When an event tells of a strike, the map now plays many more kinds of it: drones, paratroopers, gas and smoke, lasers, a gravity bomb, fireworks, and a war robot that fires lasers from its eyes.",
+        sections: [
+          {
+            heading: "Drones and paratroopers",
+            icon: "plane",
+            items: [
+              "A single attack drone dives onto its target, and several come in a wave, hitting one after another.",
+              "A drone swarm of quadcopters circles its target, then dives on it one drone at a time.",
+              "Paratroopers jump from transport aircraft over their target and drift down by parachute.",
+            ],
+          },
+          {
+            heading: "Gas, smoke and fire",
+            icon: "rain",
+            items: [
+              "Chemical, smoke and incendiary missiles leave drifting clouds of green gas, grey smoke or burning red haze.",
+              "White phosphorus bursts above its target and rains burning streamers down before its white smoke rolls in.",
+            ],
+          },
+          {
+            heading: "Lasers, pulses and gravity",
+            icon: "sun",
+            items: [
+              "A red laser locks on and slices across its target, leaving a molten cut that cools to char.",
+              "A colossal war robot looms up where it stands and fires red lasers from its eyes.",
+              "An electromagnetic pulse puts a place's lights out until its power comes back.",
+              "A gravity bomb caves its target in, then snaps back in a vast shock wave that leaves a black scar.",
+            ],
+          },
+          {
+            heading: "Celebrations",
+            icon: "star",
+            items: [
+              "A prank bomb bursts into glitter and confetti that flutters down over its target.",
+              "A firework display lights up the sky over a city, ending in a finale.",
+            ],
+          },
+        ],
+        button: "To the range",
+      },
+    ],
+  },
+  {
     // Orbital beams: runtime/strikes.js "orbital beam" (BEAM_WEAPONS), drawn by Map/strikeScene.js planBeam/beamItemsAt; the story is
     // told it in Game/AI/gameplay.js, and writes it by its name like every other weapon.
     id: "2026-11-orbital-beams",
@@ -62,14 +116,11 @@ const NEW_UPDATES = [
     channel: "beta",
     banners: [
       {
-        title: "New strikes on the map, paratroopers and fireworks",
+        title: "Beams from orbit on the map",
         items: [
-          "A beam from the sky burns into its target, a red laser slices across one, a colossal war robot fires lasers from its eyes, and a pulse puts the lights out.",
-          "A prank bomb bursts into glitter and confetti, and a firework display lights up the sky over a city.",
-          "Chemical, smoke, incendiary and white phosphorus strikes leave drifting clouds of green gas, grey smoke, red haze or white smoke.",
-          "Paratroopers jump from transport aircraft over their target and drift down by parachute.",
-          "Attack drones come alone, in a wave hitting one after another, or as a swarm of quadcopters circling their target before they dive on it. Those shot down burst in the air.",
-          "A gravity bomb caves its target in, dragging the lights round it into a black core, then snaps back in a vast shock wave that leaves a black scar.",
+          "An ion cannon, an orbital laser or any other beam from the sky is now played on the map when an event tells of one.",
+          "The beam gathers high above, comes down onto its target and burns there, leaving a scorch that glows on after it.",
+          "A beam that is deflected stops on a shield above its target, which ripples where it meets it.",
         ],
       },
     ],
