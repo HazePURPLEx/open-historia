@@ -232,8 +232,10 @@ export const GRAVITY_LASTS = GRAVITY_SNAP + Math.max(GRAVITY.scarFor, GRAVITY.ri
 // least and most), how long its dive takes and its blast is seen (s).
 // The shapes a drone is drawn with (see strikeCustomLayer.js), and how large
 // (px): one alone, one of a wave, one of a swarm.
-export const DRONE_SHAPE = Object.freeze({ delta: 4, quad: 5 });
-export const DRONE_PX = Object.freeze({ single: 17, wave: 13, swarm: 10 });
+// (A drone's shadow is drawn as its shape and two, and lies this many px off it.)
+export const DRONE_SHAPE = Object.freeze({ delta: 4, quad: 5, shadowOf: 2 });
+export const DRONE_PX = Object.freeze({ single: 28, wave: 21, swarm: 17 });
+const DRONE_SHADOW_PX = 6;
 // A drone strike of more than one: the most drawn, how long after each other
 // they set off (s), and how far apart their lanes are (km, and at least px).
 export const DRONE_WAVE = Object.freeze({ most: 12, gap: 0.42, laneKm: 3, lanePx: 9, dive: 0.16 });
@@ -319,7 +321,7 @@ const COLOURS = {
   void: [0.01, 0.01, 0.025],
   voidRim: [0.86, 0.95, 1],
   voidGlow: [0.28, 0.62, 1],
-  drone: [0.1, 0.1, 0.12],
+  drone: [0.24, 0.25, 0.27],
   droneLight: [1, 0.16, 0.08],
   droneTrail: [1, 0.86, 0.62],
   lockOn: [1, 0.22, 0.12],
@@ -1091,16 +1093,29 @@ const swarmItemsAt = (items, plan, seconds, scale) => {
       if (back) trail.push([unwrap(back[0], at[0]), back[1], back[2]]);
     }
     if (trail.length > 1) items.ribbons.push({ points: trail, width: diving ? 3 : 1.6, colour: diving ? COLOURS.fire : COLOURS.droneTrail, from: 0, to: diving ? 0.9 : 0.45, what: "drone" });
-    const toward = where(entry, since + 0.04) ?? at;
+    // (Which way it is going: from where it will be a moment on, or, at the very end of its dive, on from where it was.)
+    const next = where(entry, since + 0.04);
+    const before = where(entry, Math.max(0, since - 0.04));
+    const toward = next ?? (before ? [2 * at[0] - unwrap(before[0], at[0]), 2 * at[1] - before[1], at[2]] : at);
     const size = DRONE_PX[plan.form];
     // (A drone's red light blinks at its tail, behind it.)
     const tail = (() => {
       const back = placeFrom(at, bearingOf(toward, at), size * 0.35 * (scale || 0.5));
       return [back[0], back[1], at[2]];
     })();
+    const shape = plan.form === "swarm" ? DRONE_SHAPE.quad : DRONE_SHAPE.delta;
+    const heading = [unwrap(toward[0], at[0]), toward[1], toward[2]];
+    // Its shadow on the ground, a little off it (nearer as it dives), so it is seen to be in the air.
+    const off = DRONE_SHADOW_PX * (scale || 0.5) * (high > 0 ? at[2] / high : diving ? 0.5 : 1);
+    if (off > 0) {
+      const under = placeFrom(at, SHADOW_BEARING, off);
+      const ahead = placeFrom(heading, SHADOW_BEARING, off);
+      items.points.push({ at: [under[0], under[1], 0], toward: [ahead[0], ahead[1], 0], size, shape: shape + DRONE_SHAPE.shadowOf, colour: COLOURS.shadow, alpha: 0.32, what: "droneShadow" });
+    }
+    items.points.push({ at, toward: heading, size: diving ? size * 1.1 : size, shape, colour: COLOURS.drone, alpha: 1, what: "drone" });
+    // Its light, over it: a red one blinking at its tail, or the glow of its dive.
     const blinking = diving || Math.sin((seconds * 5 + entry.blink) * Math.PI * 2) > -0.2;
-    if (blinking) items.points.push({ at: diving ? at : tail, size: diving ? size * 1.1 : size * 0.6, shape: 0, colour: diving ? COLOURS.fire : COLOURS.droneLight, alpha: 0.95, what: "droneLight" });
-    items.points.push({ at, toward: [unwrap(toward[0], at[0]), toward[1], toward[2]], size: diving ? size * 1.1 : size, shape: plan.form === "swarm" ? DRONE_SHAPE.quad : DRONE_SHAPE.delta, colour: COLOURS.drone, alpha: 0.95, what: "drone" });
+    if (blinking) items.points.push({ at: diving ? at : tail, size: diving ? size * 0.9 : size * 0.38, shape: 0, colour: diving ? COLOURS.fire : COLOURS.droneLight, alpha: 0.95, what: "droneLight" });
   }
   return items;
 };
