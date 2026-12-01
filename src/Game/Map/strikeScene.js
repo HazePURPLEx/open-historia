@@ -1114,10 +1114,6 @@ const fireworksItemsAt = (items, plan, seconds, scale) => {
   const high = Math.max(FIREWORKS.highKm, FIREWORKS.highPx * scale);
   const wideOf = Math.max(FIREWORKS.wideKm, FIREWORKS.widePx * scale);
   const spread = wideOf * 1.4;
-  // A soft dusk falls over the place for the show, so its colours shine.
-  const dusk = Math.min(1, seconds / 0.8) * (1 - clamp((seconds - plan.lasts + 1.2) / 1.2, 0, 1));
-  const middle = upOver(plan.to, high * 0.85, plan.flat, FIREWORKS.lean);
-  for (const [wide, thick] of [[3, 0.1], [2.4, 0.11], [1.8, 0.12], [1.25, 0.13]]) items.discs.push({ centre: [middle[0], middle[1]], km: spread * wide, colour: COLOURS.blackout, alpha: thick * dusk });
   for (const shell of plan.shells) {
     const since = seconds - shell.start;
     if (since < 0) continue;
@@ -1142,6 +1138,9 @@ const fireworksItemsAt = (items, plan, seconds, scale) => {
     const wide = wideOf * shell.wide;
     // The burst: a flash, the ground under it lit in its colour.
     if (burnt < 0.35) items.points.push({ at: burstAt, size: 18 + 40 * easeOut(burnt / 0.12), shape: 2, colour: COLOURS.flash, alpha: 1 - burnt / 0.35, what: "burst" });
+    // A glow of its colour round the burst while it burns, so it shines on any ground.
+    const glowing = 1 - clamp(burnt / (burns * 0.8), 0, 1);
+    if (glowing > 0) items.points.push({ at: burstAt, size: (wide / Math.max(scale, 0.05)) * 2.2, shape: 0, colour: shell.colour, alpha: 0.4 * glowing, what: "burst" });
     if (burnt < 1.2) items.discs.push({ centre: ground, km: wide * 1.6, colour: shell.colour, alpha: 0.18 * (1 - burnt / 1.2) });
     // Its stars: flung out, slowing, falling, fading; a willow's droop long and gold, trailing.
     const fade = 1 - clamp((burnt - burns * 0.55) / (burns * 0.45), 0, 1);
@@ -1160,6 +1159,7 @@ const fireworksItemsAt = (items, plan, seconds, scale) => {
         const back = shell.kind === "willow" ? 0.09 : 0.04;
         for (let step = 5; step >= 0; step -= 1) trail.push(at(Math.max(0, burnt - step * back)));
         items.ribbons.push({ points: trail, width: shell.kind === "willow" ? 2.6 : 2.2, colour, from: 0, to: 0.85 * fade, what: "star" });
+        items.points.push({ at: at(burnt), size: 12, shape: 0, colour, alpha: 0.6 * fade, what: "star" });
         items.points.push({ at: at(burnt), size: 7, shape: 2, colour, alpha: fade, what: "star" });
       }
       // A crackling one dies in glitter: white sparks winking where its stars were.
