@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { MAP_LAYER_ORDER } from "./mapLayerOrder.js";
 import { STRIKE_LAYER_ID, WORLD_COPIES_MOST, buildStrikeVertices, worldCopies } from "./strikeCustomLayer.js";
 import { findPlaceEntry, strikeEnds } from "./strikePlaces.js";
-import { AIRCRAFT_HEIGHT_KM, AIRCRAFT_SHOWN_MOST, APOGEE_SHARE, BEAM, BEAMS_SHOWN_MOST, INTERCEPTOR_HEAD_PX, MISSILES_SHOWN_MOST, CLOUD, CLOUD_LASTS, PULSE, SWARM, PULSES_SHOWN_MOST, placeFrom, planStrike, rangeKm, ringOf, strikeItemsAt, strikeLasts } from "./strikeScene.js";
+import { AIRCRAFT_HEIGHT_KM, AIRCRAFT_SHOWN_MOST, APOGEE_SHARE, BEAM, BEAMS_SHOWN_MOST, INTERCEPTOR_HEAD_PX, MISSILES_SHOWN_MOST, CLOUD, CLOUD_LASTS, GRAVITY, GRAVITY_LASTS, GRAVITY_SNAP, PULSE, SWARM, PULSES_SHOWN_MOST, placeFrom, planStrike, rangeKm, ringOf, strikeItemsAt, strikeLasts } from "./strikeScene.js";
 import { forgetStrikeRequests, getStrikeRequest, replayStrikes, showStrikesOfEvent, subscribeStrikeRequests } from "./strikeStore.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -697,4 +697,37 @@ test("a drone swarm weaves in, circles its target under a turning red mark, then
   assert.ok(met.points.some((point) => point.what === "popped"));
   // All shot down: nothing gets through.
   assert.equal(plan({ weapon: "drone swarm", count: 20, down: 20 }, { from: MOSCOW, to: KYIV }).hits, false);
+});
+
+// (The black of its core and its scar.)
+const VOID = "[0.01,0.01,0.025]";
+test("a gravity bomb flies in high, caves its target in, holds it as a black core, then snaps back in a vast shock wave and leaves a black scar", () => {
+  const bomb = plan({ weapon: "gravity bomb" }, { from: MOSCOW, to: KYIV });
+  const silo = plan({ weapon: "silo missile" }, { from: MOSCOW, to: KYIV });
+  assert.deepEqual([bomb.gravity, bomb.nuclear, bomb.hits], [true, false, true]);
+  // It flies the high arc a silo missile does.
+  assert.deepEqual([bomb.units[0].flight, bomb.units[0].height(0.5)], [silo.units[0].flight, silo.units[0].height(0.5)]);
+  const lands = bomb.units[0].start + bomb.units[0].flight;
+  assert.equal(bomb.lasts, lands + GRAVITY_LASTS);
+  // Collapsing: rings crush inward, the lights round it are torn in, and its black core grows.
+  const early = strikeItemsAt(bomb, lands + 0.6);
+  const later = strikeItemsAt(bomb, lands + 1.2);
+  assert.ok(early.points.some((point) => point.what === "torn") && early.ribbons.some((ribbon) => ribbon.what === "torn"));
+  const nearest = (items) => Math.min(...items.points.filter((point) => point.what === "torn").map((point) => rangeKm(point.at, KYIV)));
+  assert.ok(nearest(later) < nearest(early), "the lights are drawn in");
+  const darkest = (items) => Math.max(...items.discs.filter((disc) => JSON.stringify(disc.colour) === VOID && disc.alpha > 0.9).map((disc) => disc.km), 0);
+  assert.ok(darkest(later) > darkest(early));
+  // The snap: a flash, a shock wave that goes far past where it pulled from, and debris flung out.
+  const snapped = strikeItemsAt(bomb, lands + GRAVITY_SNAP + 0.5);
+  const spread = strikeItemsAt(bomb, lands + GRAVITY_SNAP + 1.5);
+  assert.ok(snapped.points.some((point) => point.what === "debris"));
+  const widest = Math.max(...spread.ribbons.filter((ribbon) => ribbon.what === "gravity").map((ribbon) => rangeKm(ribbon.points[0], KYIV)));
+  assert.ok(widest > GRAVITY.pullKm * 1.5);
+  // Its scar stays black after the wave has gone.
+  assert.ok(strikeItemsAt(bomb, lands + GRAVITY_SNAP + GRAVITY.waveFor + 0.5).discs.some((disc) => JSON.stringify(disc.colour) === VOID));
+  assert.deepEqual(strikeItemsAt(bomb, bomb.lasts + 0.1), { ribbons: [], points: [], discs: [] });
+  // One shot down never caves anything in.
+  const stopped = plan({ weapon: "gravity bomb", count: 1, down: 1 }, { from: MOSCOW, to: KYIV });
+  assert.equal(stopped.hits, false);
+  for (let seconds = 0; seconds <= stopped.lasts; seconds += 0.25) assert.ok(strikeItemsAt(stopped, seconds).points.every((point) => point.what !== "torn"));
 });
