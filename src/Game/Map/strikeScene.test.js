@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { MAP_LAYER_ORDER } from "./mapLayerOrder.js";
 import { STRIKE_LAYER_ID, WORLD_COPIES_MOST, buildStrikeVertices, worldCopies } from "./strikeCustomLayer.js";
 import { findPlaceEntry, strikeEnds } from "./strikePlaces.js";
-import { AIRCRAFT_HEIGHT_KM, AIRCRAFT_SHOWN_MOST, APOGEE_SHARE, BEAM, BEAMS_SHOWN_MOST, INTERCEPTOR_HEAD_PX, MISSILES_SHOWN_MOST, placeFrom, planStrike, rangeKm, ringOf, strikeItemsAt, strikeLasts } from "./strikeScene.js";
+import { AIRCRAFT_HEIGHT_KM, AIRCRAFT_SHOWN_MOST, APOGEE_SHARE, BEAM, BEAMS_SHOWN_MOST, INTERCEPTOR_HEAD_PX, MISSILES_SHOWN_MOST, PULSE, PULSES_SHOWN_MOST, placeFrom, planStrike, rangeKm, ringOf, strikeItemsAt, strikeLasts } from "./strikeScene.js";
 import { forgetStrikeRequests, getStrikeRequest, replayStrikes, showStrikesOfEvent, subscribeStrikeRequests } from "./strikeStore.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -566,4 +566,55 @@ test("a strike of many beams is a few, one after another, and one deflected stop
   const unit = stopped.units[0];
   const met = BEAM.gathers + BEAM.drops + 0.3;
   assert.ok(strikeItemsAt(stopped, unit.start + met).points.some((point) => point.what === "shield" && point.shape === 3));
+});
+
+test("an emp burst gathers high over the place, flashes, sends rings of charge over the ground and puts its lights out until its power comes back", () => {
+  const laid = plan({ weapon: "emp burst" }, { from: MOSCOW, to: KYIV });
+  assert.deepEqual([laid.pulse, laid.beam, laid.nuclear, laid.aircraft, laid.shown, laid.down, laid.hits], [true, false, false, false, 1, 0, true]);
+  const [one] = laid.units;
+  // It bursts over the place itself, high on a globe, and travels nowhere.
+  assert.ok(rangeKm(one.way(0), KYIV) < 0.5 && rangeKm(one.way(1), KYIV) < 0.5);
+  assert.equal(one.height(0), PULSE.burstKm);
+  const lights = (seconds) => strikeItemsAt(laid, seconds).points.filter((point) => point.what === "lights").length;
+  // While it gathers: a cold point over the place, every light still on, nothing dark.
+  const gathering = strikeItemsAt(laid, PULSE.gathers * 0.5);
+  assert.ok(gathering.points.some((point) => point.what === "pulse"));
+  assert.equal(gathering.discs.length, 0);
+  assert.equal(lights(PULSE.gathers * 0.5), PULSE.lights);
+  // Burst: rings of charge on the ground and arcs inside them, and a shadow spreading.
+  const burst = strikeItemsAt(laid, PULSE.gathers + PULSE.flash + 0.3);
+  assert.ok(burst.ribbons.some((ribbon) => ribbon.what === "pulse"));
+  assert.ok(burst.ribbons.some((ribbon) => ribbon.what === "arc"));
+  assert.ok(burst.discs.some((disc) => disc.colour[0] < 0.1 && disc.colour[2] < 0.1));
+  // Dark: every light is out, the shadow lies over the place, and the rings are gone.
+  const darkAt = PULSE.gathers + PULSE.flash + PULSE.darkFor * 0.6;
+  assert.equal(lights(darkAt), 0);
+  assert.equal(strikeItemsAt(laid, darkAt).discs.length, 2);
+  assert.equal(strikeItemsAt(laid, darkAt).ribbons.length, 0);
+  // Its power comes back: every light is on again before it is over, and then nothing at all.
+  assert.equal(lights(laid.lasts - 0.05), PULSE.lights);
+  assert.equal(strikeItemsAt(laid, laid.lasts - 0.05).discs.length, 0);
+  assert.deepEqual(strikeItemsAt(laid, laid.lasts + 0.1), { ribbons: [], points: [], discs: [] });
+  // The same pulse is the same spectacle every time it is played.
+  assert.deepEqual(strikeItemsAt(laid, 1.1), strikeItemsAt(plan({ weapon: "emp burst" }, { from: MOSCOW, to: KYIV }), 1.1));
+  // On a flat map it bursts at the height of the ground; fired from where it lands, it still bursts.
+  assert.equal(planStrike(strike({ weapon: "emp burst" }), { from: MOSCOW, to: KYIV, flat: true }).units[0].height(0), 0);
+  assert.ok(planStrike(strike({ weapon: "emp burst" }), { from: KYIV, to: KYIV }).hits);
+});
+
+test("a strike of many pulses is a few, one after another, and one that is stopped breaks on a shield and leaves the lights on", () => {
+  const many = plan({ weapon: "emp burst", count: 20 }, { from: MOSCOW, to: KYIV });
+  assert.equal(many.shown, PULSES_SHOWN_MOST);
+  assert.ok(many.units.every((unit, index) => unit.start === index * PULSE.gap));
+  assert.ok(many.units.every((unit) => rangeKm(unit.way(0), KYIV) <= PULSE.spreadKm + 0.5));
+  const stopped = plan({ weapon: "emp burst", count: 1, down: 1 }, { from: MOSCOW, to: KYIV });
+  assert.equal(stopped.hits, false);
+  for (let seconds = 0; seconds <= stopped.lasts; seconds += 0.1) {
+    const items = strikeItemsAt(stopped, seconds);
+    // Nothing goes dark, no arcs, and every light stays on.
+    assert.equal(items.discs.length, 0);
+    assert.equal(items.ribbons.filter((ribbon) => ribbon.what === "arc").length, 0);
+    assert.equal(items.points.filter((point) => point.what === "lights").length, PULSE.lights);
+  }
+  assert.ok(strikeItemsAt(stopped, PULSE.gathers + 0.3).points.some((point) => point.what === "shield" && point.shape === 3));
 });

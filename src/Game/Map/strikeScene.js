@@ -14,6 +14,13 @@
 // is gone. One that is deflected stops above the place, on a shield that
 // ripples where it meets it, and nothing under it burns.
 //
+// A PULSE (an emp burst) flies no way either. It bursts high over the place:
+// a cold point gathers there and flashes, rings of charge race out over the
+// ground with arcs crackling inside them, and under them the lights of the
+// place flicker and go out; a shadow lies over it while its power is down, and
+// lifts. One that is stopped breaks on a shield that ripples, and the lights
+// stay on.
+//
 // ONE THAT IS INTERCEPTED NEVER ARRIVES. What brings it down is seen leaving
 // the ground on the defenders' side and climbing to meet it; where they meet
 // the missile or the aircraft blows up in the air, and what is left of it
@@ -34,7 +41,7 @@
 // Pure, and nothing here is left to chance twice: the same strike is the same
 // spectacle every time it is played.
 
-import { fliesAsAircraft, isBeam, isNuclear } from "../../runtime/strikes.js";
+import { fliesAsAircraft, isBeam, isNuclear, isPulse } from "../../runtime/strikes.js";
 import { mapKm, mapOffset } from "../../../server/mapDistance.js";
 import { currentMapMeasure } from "../../runtime/mapMeasure.js";
 
@@ -130,6 +137,35 @@ export const BEAM = Object.freeze({
 });
 // Where along its way a deflected beam is stopped: above the place, on the shield over it.
 const BEAM_STOPPED_AT = 0.84;
+// A pulse: the most drawn of a strike of many, how high it bursts on a globe
+// (km), how far apart the bursts of one strike are (km), and its times (s):
+// gathering, the flash, between one ring of charge and the next, how long a
+// ring takes to reach its edge, how long arcs crackle, how long the place stays
+// dark, how long its lights take to come back and how long it is seen lit
+// again after, and between one burst and the next. Then how far its rings reach (km, and at least this many px), how many
+// rings, arcs and lights there are, how far a stopped one's rings get (a share
+// of its reach) and how dark the shadow it leaves is.
+export const PULSES_SHOWN_MOST = 4;
+export const PULSE = Object.freeze({
+  burstKm: 40,
+  spreadKm: 30,
+  gathers: 0.7,
+  flash: 0.45,
+  ringGap: 0.32,
+  ringFor: 1.7,
+  arcsFor: 1.4,
+  darkFor: 5.5,
+  wakes: 1.8,
+  lit: 0.8,
+  gap: 0.9,
+  reach: 110,
+  reachPx: 46,
+  rings: 3,
+  arcs: 9,
+  lights: 14,
+  stoppedAt: 0.32,
+  dark: 0.42,
+});
 // An aircraft's shadow lies this much of its height away, and no farther than this on the screen (px).
 const SHADOW_OF_HEIGHT = 0.6;
 const SHADOW_PX_MOST = 14;
@@ -155,6 +191,12 @@ const COLOURS = {
   beam: [0.97, 1, 1],
   beamGlow: [0.32, 0.88, 1],
   scorch: [1, 0.46, 0.14],
+  // A pulse: a cold white burst, electric blue charge, warm lights going out and the dark they leave.
+  pulse: [0.92, 0.98, 1],
+  pulseGlow: [0.2, 0.78, 1],
+  lights: [1, 0.84, 0.52],
+  lightCore: [1, 0.97, 0.86],
+  blackout: [0.01, 0.02, 0.05],
 };
 
 const clamp = (value, least, most) => Math.min(most, Math.max(least, value));
@@ -279,6 +321,7 @@ export const planStrike = (strike, { from, to, flat = false, kmPerPixel = 0 } = 
   if (!strike || !Array.isArray(from) || !Array.isArray(to) || ![from[0], from[1], to[0], to[1]].every(Number.isFinite)) return null;
   const km = Math.max(1, rangeKm(from, to));
   if (isBeam(strike.weapon)) return planBeam(strike, { from, to, km, flat, kmPerPixel });
+  if (isPulse(strike.weapon)) return planPulse(strike, { from, to, km, flat });
   const aircraft = fliesAsAircraft(strike.weapon);
   const nuclear = isNuclear(strike.weapon);
   const most = aircraft ? AIRCRAFT_SHOWN_MOST : MISSILES_SHOWN_MOST;
@@ -426,6 +469,59 @@ const planBeam = (strike, { from, to, km, flat, kmPerPixel }) => {
   };
 };
 
+// A pulse laid out: each of those shown bursts high over a place a little off
+// the one aimed at, one after another. It does not travel, so `way` stands
+// still over where it bursts; `height` is how high it bursts; `down`, for one
+// that is stopped, is the share of its reach where the shield holds it.
+const planPulse = (strike, { from, to, km, flat }) => {
+  const count = Math.max(1, Math.round(Number(strike.count) || 1));
+  const shown = Math.min(PULSES_SHOWN_MOST, count);
+  const wanted = Math.max(0, Math.min(count, Math.round(Number(strike.down) || 0)));
+  const down = wanted >= count ? shown : wanted === 0 ? 0 : clamp(Math.round((wanted * shown) / count), 1, Math.max(1, shown - 1));
+  const lost = fallen(shown, down);
+  const high = flat ? 0 : PULSE.burstKm;
+  const flight = PULSE.gathers + PULSE.flash;
+  const units = [];
+  for (let index = 0; index < shown; index += 1) {
+    const lands = placeFrom(to, chance(strike.id, index, "bearing") * 360, PULSE.spreadKm * Math.sqrt(chance(strike.id, index, "off")) * (shown > 1 ? 1 : 0));
+    units.push({
+      index,
+      start: index * PULSE.gap,
+      flight,
+      down: lost.has(index) ? PULSE.stoppedAt : null,
+      interceptor: null,
+      way: () => lands,
+      height: () => high,
+      lands,
+    });
+  }
+  const through = units.filter((entry) => entry.down === null);
+  const lastStart = units.reduce((latest, entry) => Math.max(latest, entry.start), 0);
+  // (Long enough for the last place's lights to come back, or for the last ripple on a shield to die away.)
+  const rings = PULSE.flash + (PULSE.rings - 1) * PULSE.ringGap + PULSE.ringFor;
+  const lasts = lastStart + PULSE.gathers + (through.length > 0 ? Math.max(rings, PULSE.flash + PULSE.darkFor + PULSE.wakes + PULSE.lit) : rings + 0.6);
+  return {
+    id: strike.id,
+    weapon: strike.weapon,
+    nuclear: false,
+    aircraft: false,
+    beam: false,
+    pulse: true,
+    flat: flat === true,
+    from: [from[0], from[1]],
+    to: [to[0], to[1]],
+    km,
+    count,
+    shown,
+    down,
+    gapKm: 0,
+    units,
+    bomber: -1,
+    hits: through.length > 0,
+    lasts,
+  };
+};
+
 // ---- what is seen of it at a moment --------------------------------------------------------
 
 // A ring on the ground round a place, as the points of a ribbon.
@@ -570,6 +666,7 @@ export const strikeItemsAt = (plan, seconds, { kmPerPixel = 0 } = {}) => {
   if (!plan || !(seconds >= 0) || seconds > plan.lasts) return items;
   const scale = Number.isFinite(kmPerPixel) && kmPerPixel > 0 ? kmPerPixel : 0;
   if (plan.beam) return beamItemsAt(items, plan, seconds, scale);
+  if (plan.pulse) return pulseItemsAt(items, plan, seconds, scale);
   // How large an aircraft is drawn: smaller where they have had to be drawn close together.
   const planeSize = scale > 0 ? clamp((plan.gapKm / scale) * 0.85, AIRCRAFT_PX[0], AIRCRAFT_PX[1]) : AIRCRAFT_PX[1];
   for (const entry of plan.units) {
@@ -730,6 +827,117 @@ const beamItemsAt = (items, plan, seconds, scale) => {
     }
   }
   return items;
+};
+
+// What is seen of a pulse (planPulse) `seconds` after it began.
+const pulseItemsAt = (items, plan, seconds, scale) => {
+  const reach = Math.max(PULSE.reach, PULSE.reachPx * scale);
+  for (const entry of plan.units) {
+    const since = seconds - entry.start;
+    if (since < 0) continue;
+    const ground = entry.lands;
+    const burst = [ground[0], ground[1], entry.height()];
+    const fired = since - PULSE.gathers;
+    // (A flicker of its own, the same every time it is played.)
+    const flicker = 0.85 + 0.15 * Math.sin(since * 53 + entry.index * 2.3);
+    // It gathers: a cold point brightening high over the place.
+    if (fired < 0) {
+      const gathered = easeOut(since / PULSE.gathers);
+      items.points.push({ at: burst, size: (6 + 22 * gathered) * flicker, shape: 0, colour: COLOURS.pulseGlow, alpha: 0.4 + 0.5 * gathered, what: "pulse" });
+      items.points.push({ at: burst, size: 3 + 6 * gathered, shape: 2, colour: COLOURS.pulse, alpha: 0.5 + 0.5 * gathered, what: "pulse" });
+      // The place's lights, still on.
+      lightsOf(items, plan, entry, ground, reach, -1);
+      continue;
+    }
+    // The flash where it bursts.
+    if (fired < PULSE.flash) {
+      const gone = fired / PULSE.flash;
+      items.points.push({ at: burst, size: 40 + 90 * easeOut(gone), shape: 0, colour: COLOURS.pulseGlow, alpha: 0.8 * (1 - gone), what: "pulse" });
+      items.points.push({ at: burst, size: 18 + 30 * easeOut(gone), shape: 2, colour: COLOURS.pulse, alpha: 1 - gone, what: "pulse" });
+    }
+    const stopped = entry.down !== null;
+    const edge = reach * (stopped ? entry.down : 1);
+    // Rings of charge racing out over the ground (on a shield, stopped short of the place's edge).
+    for (let ring = 0; ring < PULSE.rings; ring += 1) {
+      const out = fired - ring * PULSE.ringGap;
+      if (out < 0 || out > PULSE.ringFor) continue;
+      const gone = out / PULSE.ringFor;
+      const km = Math.max(1, edge * easeOut(gone));
+      const fade = (1 - gone) * (1 - gone);
+      const points = ringOf(ground, km, 3);
+      items.ribbons.push({ points, width: 12, colour: COLOURS.pulseGlow, from: 0.32 * fade, to: 0.32 * fade, what: "pulse" });
+      items.ribbons.push({ points, width: 3, colour: COLOURS.pulse, from: 0.95 * fade, to: 0.95 * fade, what: "pulse" });
+    }
+    if (stopped) {
+      // Stopped: a shield ripples where the charge breaks on it, and the lights stay on.
+      for (let pulse = 0; pulse < 3; pulse += 1) {
+        const ring = fired - pulse * 0.4;
+        if (ring < 0 || ring > 1.2) continue;
+        items.points.push({ at: [ground[0], ground[1], entry.height()], size: 30 + 90 * easeOut(ring / 1.2), shape: 3, colour: COLOURS.interceptor, alpha: 0.85 * (1 - ring / 1.2), what: "shield" });
+      }
+      lightsOf(items, plan, entry, ground, reach, -1);
+      continue;
+    }
+    // Arcs crackle inside the rings, a few at a time, never the same twice in a row.
+    if (fired < PULSE.arcsFor) {
+      const beat = Math.floor(fired * 14);
+      const spread = reach * easeOut(Math.min(1, fired / PULSE.ringFor));
+      for (let arc = 0; arc < PULSE.arcs; arc += 1) {
+        if (chance(plan.id, entry.index * 100 + arc, `beat${beat}`) < 0.45) continue;
+        const bearing = chance(plan.id, entry.index * 100 + arc, "arc") * 360;
+        const length = spread * (0.35 + 0.6 * chance(plan.id, entry.index * 100 + arc, "long"));
+        const points = [];
+        for (let step = 0; step <= 6; step += 1) {
+          const jag = step === 0 || step === 6 ? 0 : (chance(plan.id, entry.index * 100 + arc, `jag${beat}-${step}`) - 0.5) * 34;
+          const [lng, lat] = placeFrom(ground, bearing + jag, (length * step) / 6);
+          points.push([lng, lat, 3]);
+        }
+        const fade = 1 - fired / PULSE.arcsFor;
+        items.ribbons.push({ points, width: 4, colour: COLOURS.pulseGlow, from: 0.35 * fade, to: 0.1 * fade, what: "arc" });
+        items.ribbons.push({ points, width: 1.3, colour: COLOURS.pulse, from: 0.95 * fade, to: 0.3 * fade, what: "arc" });
+      }
+    }
+    // The place goes dark under the rings, stays dark, then its power comes back.
+    const dark = fired - PULSE.flash;
+    const spread = reach * 0.85 * easeOut(Math.min(1, fired / (PULSE.ringFor * 0.8)));
+    const coming = dark - PULSE.darkFor;
+    const left = coming < 0 ? 1 : 1 - clamp(coming / PULSE.wakes, 0, 1);
+    if (left > 0) {
+      const shade = PULSE.dark * left * Math.min(1, fired / 0.4);
+      // (A wider, fainter shade round it, so its edge is soft.)
+      items.discs.push({ centre: ground, km: Math.max(1, spread * 1.18), colour: COLOURS.blackout, alpha: shade * 0.35 });
+      items.discs.push({ centre: ground, km: Math.max(1, spread), colour: COLOURS.blackout, alpha: shade });
+    }
+    lightsOf(items, plan, entry, ground, reach, fired);
+  }
+  return items;
+};
+
+// The lights of a place a pulse bursts over: warm points scattered round it
+// that flicker and go out as the charge reaches them, and come back on one by
+// one when its power returns. `fired` is the time since it burst (below 0, not
+// yet: every light is on).
+const lightsOf = (items, plan, entry, ground, reach, fired) => {
+  for (let light = 0; light < PULSE.lights; light += 1) {
+    const key = entry.index * 100 + light;
+    const away = reach * 0.8 * Math.sqrt(chance(plan.id, key, "lightAway"));
+    const [lng, lat] = placeFrom(ground, chance(plan.id, key, "lightBearing") * 360, away);
+    // The charge reaches it as the first ring passes, and it goes out soon after.
+    const reached = PULSE.flash * 0.5 + PULSE.ringFor * Math.sqrt(away / (reach * 0.8 || 1)) * 0.55;
+    const back = PULSE.flash + PULSE.darkFor + PULSE.wakes * chance(plan.id, key, "lightBack");
+    const steady = 0.75 + 0.25 * chance(plan.id, key, "lightGlow");
+    let alpha = steady;
+    if (fired >= 0) {
+      if (fired >= reached + 0.35 && fired < back) alpha = 0;
+      else if (fired >= reached && fired < reached + 0.35) alpha = chance(plan.id, key, `flicker${Math.floor(fired * 20)}`) < 0.5 ? 0 : steady;
+      else if (fired >= back) alpha = steady * clamp((fired - back) / 0.3, 0, 1);
+    }
+    if (alpha > 0) {
+      // A warm glow with a bright point in it, so it is seen on pale ground as on dark.
+      items.points.push({ at: [lng, lat, 2], size: 11 + 5 * chance(plan.id, key, "lightSize"), shape: 0, colour: COLOURS.lights, alpha, what: "lights" });
+      items.points.push({ at: [lng, lat, 2], size: 3.2, shape: 2, colour: COLOURS.lightCore, alpha, what: "light" });
+    }
+  }
 };
 
 // How long a plan takes to play, in seconds.
