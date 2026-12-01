@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { MAP_LAYER_ORDER } from "./mapLayerOrder.js";
 import { STRIKE_LAYER_ID, WORLD_COPIES_MOST, buildStrikeVertices, worldCopies } from "./strikeCustomLayer.js";
 import { findPlaceEntry, strikeEnds } from "./strikePlaces.js";
-import { AIRCRAFT_HEIGHT_KM, AIRCRAFT_SHOWN_MOST, APOGEE_SHARE, BEAM, BEAMS_SHOWN_MOST, INTERCEPTOR_HEAD_PX, MISSILES_SHOWN_MOST, CLOUD, CLOUD_LASTS, PULSE, PULSES_SHOWN_MOST, placeFrom, planStrike, rangeKm, ringOf, strikeItemsAt, strikeLasts } from "./strikeScene.js";
+import { AIRCRAFT_HEIGHT_KM, AIRCRAFT_SHOWN_MOST, APOGEE_SHARE, BEAM, BEAMS_SHOWN_MOST, INTERCEPTOR_HEAD_PX, MISSILES_SHOWN_MOST, CLOUD, CLOUD_LASTS, PULSE, SWARM, PULSES_SHOWN_MOST, placeFrom, planStrike, rangeKm, ringOf, strikeItemsAt, strikeLasts } from "./strikeScene.js";
 import { forgetStrikeRequests, getStrikeRequest, replayStrikes, showStrikesOfEvent, subscribeStrikeRequests } from "./strikeStore.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -665,4 +665,36 @@ test("white phosphorus bursts in the air over its target and rains burning strea
   assert.ok(raining.points.filter((point) => point.what === "phosphorus").length >= CLOUD.streamers);
   // Long after, only its cloud is left.
   assert.equal(strikeItemsAt(laid, lands + CLOUD.grows + CLOUD.hangs).ribbons.length, 0);
+});
+
+test("a drone swarm weaves in, circles its target under a turning red mark, then dives on it one by one; those shot down are met by tracer", () => {
+  const swarm = plan({ weapon: "drone swarm", count: 1 }, { from: MOSCOW, to: KYIV });
+  assert.equal(swarm.swarm, true);
+  assert.equal(swarm.shown, SWARM.one);
+  assert.equal(swarm.hits, true);
+  // Each sets off in a trickle and has a way of its own.
+  assert.ok(new Set(swarm.units.map((entry) => entry.start)).size > SWARM.one / 2);
+  const arrived = Math.max(...swarm.units.map((entry) => entry.start + entry.flight));
+  const circling = strikeItemsAt(swarm, arrived + 0.1);
+  assert.ok(circling.ribbons.some((ribbon) => ribbon.what === "lock"), "the target mark turns over it");
+  const drones = circling.points.filter((point) => point.what === "drone");
+  assert.ok(drones.length > SWARM.one / 2);
+  // While they circle they keep about their ring round the target.
+  assert.ok(drones.every((point) => rangeKm(point.at, KYIV) < SWARM.ringKm * 2));
+  // Then they dive: by the end every one has hit, and the hits come one after another, not all at once.
+  const hits = swarm.units.map((entry) => entry.start + entry.flight + entry.circle + SWARM.dives).sort((a, b) => a - b);
+  assert.ok(hits.at(-1) - hits[0] > 1);
+  assert.equal(strikeItemsAt(swarm, swarm.lasts - 0.1).points.filter((point) => point.what === "drone").length, 0);
+  assert.deepEqual(strikeItemsAt(swarm, swarm.lasts + 0.1), { ribbons: [], points: [], discs: [] });
+  // Many told: as many drawn, up to the most. Some shot down: tracer and a pop in the air, and they never arrive.
+  const many = plan({ weapon: "drone swarm", count: 200, down: 50 }, { from: MOSCOW, to: KYIV });
+  assert.equal(many.shown, SWARM.most);
+  const lost = many.units.filter((entry) => entry.down !== null);
+  assert.equal(lost.length, 10);
+  const one = lost[0];
+  const met = strikeItemsAt(many, one.start + one.flight * one.down + 0.1);
+  assert.ok(met.ribbons.some((ribbon) => ribbon.what === "tracer"));
+  assert.ok(met.points.some((point) => point.what === "popped"));
+  // All shot down: nothing gets through.
+  assert.equal(plan({ weapon: "drone swarm", count: 20, down: 20 }, { from: MOSCOW, to: KYIV }).hits, false);
 });
