@@ -235,7 +235,7 @@ export const PULSES_SHOWN_MOST = 4;
 // A titan strike: how tall the robot is drawn (px), how long it looms up and
 // powers up (s), how many volleys at most and how long between them, how long
 // it stands after its last and fades; its shape (see strikeCustomLayer.js).
-export const TITAN = Object.freeze({ px: 110, looms: 1.4, powers: 0.9, most: 3, volleyGap: 1.6, stands: 1.4, fades: 1.1, shape: 12 });
+export const TITAN = Object.freeze({ px: 72, looms: 1.4, powers: 0.9, most: 3, volleyGap: 1.6, stands: 1.4, fades: 1.1, shape: 12 });
 // A laser strike: how many beams are drawn at most, how long it locks on,
 // charges, burns and how long its cut is seen cooling (s), how long after one
 // beam the next fires, how long a cut it makes (km, and at least px), and where
@@ -1452,11 +1452,11 @@ const titanItemsAt = (items, plan, seconds, scale) => {
     const glow = (0.25 + 0.75 * powered) * dimmed * (firing ? 1.3 + 0.15 * Math.sin(seconds * 40) : 1) * shown;
     for (const eye of [-1, 1]) {
       const at = placeFrom(placeFrom(centre, 0, half * 0.553), 90 * eye, half * 0.055);
-      items.points.push({ at: [at[0], at[1], 4], size: 8 + 14 * glow, shape: 0, colour: COLOURS.laser, alpha: Math.min(1, glow), what: "eye" });
-      items.points.push({ at: [at[0], at[1], 4], size: 2 + 2.5 * glow, shape: 2, colour: COLOURS.laserCore, alpha: Math.min(1, glow), what: "eye" });
+      items.points.push({ at: [at[0], at[1], 4], size: (8 + 14 * glow) * (TITAN.px / 110), shape: 0, colour: COLOURS.laser, alpha: Math.min(1, glow), what: "eye" });
+      items.points.push({ at: [at[0], at[1], 4], size: (2 + 2.5 * glow) * Math.max(0.8, TITAN.px / 110), shape: 2, colour: COLOURS.laserCore, alpha: Math.min(1, glow), what: "eye" });
     }
     const core = placeFrom(centre, 0, half * 0.2);
-    items.points.push({ at: [core[0], core[1], 4], size: 12 + 18 * glow, shape: 0, colour: COLOURS.laser, alpha: 0.8 * Math.min(1, glow), what: "core" });
+    items.points.push({ at: [core[0], core[1], 4], size: (12 + 18 * glow) * (TITAN.px / 110), shape: 0, colour: COLOURS.laser, alpha: 0.8 * Math.min(1, glow), what: "core" });
   }
   // Its beams: from its eyes, twin cuts side by side.
   const half = (TITAN.px / 2) * px;
