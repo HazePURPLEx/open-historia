@@ -20,7 +20,7 @@
 //            | "nuclear bomber" | "bombing run" | "orbital beam" | "emp burst"
 //            | "chemical missile" | "smoke missile" | "incendiary missile" | "white phosphorus"
 //            | "drone strike" | "drone swarm" | "gravity bomb" | "prank bomb"
-//            | "firework display" | "paratroopers"
+//            | "firework display" | "paratroopers" | "laser strike"
 //   count    how many missiles, aircraft, beams or pulses
 //   down     how many of them were intercepted (a beam: deflected) before they got there
 //   spreadKm how wide the bombs of a bombing run scatter round the place, in km, where
@@ -35,7 +35,7 @@
 
 import { isStrategicMarker, markerFamilyOf } from "./markerFamily.js";
 
-export const STRIKE_WEAPONS = Object.freeze(["silo missile", "submarine missile", "missile strike", "nuclear bomber", "bombing run", "orbital beam", "emp burst", "chemical missile", "smoke missile", "incendiary missile", "white phosphorus", "drone strike", "drone swarm", "gravity bomb", "prank bomb", "firework display", "paratroopers"]);
+export const STRIKE_WEAPONS = Object.freeze(["silo missile", "submarine missile", "missile strike", "nuclear bomber", "bombing run", "orbital beam", "emp burst", "chemical missile", "smoke missile", "incendiary missile", "white phosphorus", "drone strike", "drone swarm", "gravity bomb", "prank bomb", "firework display", "paratroopers", "laser strike"]);
 // Which of them are nuclear, which fly as aircraft, which come down as a beam, which burst as a pulse, which leave a
 // cloud where they land (and of what), and which are plain missiles.
 export const NUCLEAR_WEAPONS = Object.freeze(["silo missile", "submarine missile", "nuclear bomber"]);
@@ -44,6 +44,8 @@ export const AIRCRAFT_WEAPONS = Object.freeze(["nuclear bomber", "bombing run", 
 export const PARATROOPER_WEAPONS = Object.freeze(["paratroopers"]);
 export const BEAM_WEAPONS = Object.freeze(["orbital beam"]);
 export const PULSE_WEAPONS = Object.freeze(["emp burst"]);
+// A laser strike is a red beam fired straight across from its launch site to its target, cutting it.
+export const LASER_WEAPONS = Object.freeze(["laser strike"]);
 export const SWARM_WEAPONS = Object.freeze(["drone strike", "drone swarm"]);
 export const GRAVITY_WEAPONS = Object.freeze(["gravity bomb"]);
 // A prank bomb flies as a missile and bursts into confetti; a firework display is no attack, but a show over a place.
@@ -68,6 +70,7 @@ export const isNuclear = (weapon) => NUCLEAR_WEAPONS.includes(weapon);
 export const fliesAsAircraft = (weapon) => AIRCRAFT_WEAPONS.includes(weapon);
 export const isBeam = (weapon) => BEAM_WEAPONS.includes(weapon);
 export const isPulse = (weapon) => PULSE_WEAPONS.includes(weapon);
+export const isLaser = (weapon) => LASER_WEAPONS.includes(weapon);
 export const isSwarm = (weapon) => SWARM_WEAPONS.includes(weapon);
 export const isGravity = (weapon) => GRAVITY_WEAPONS.includes(weapon);
 export const isParatroopers = (weapon) => PARATROOPER_WEAPONS.includes(weapon);
