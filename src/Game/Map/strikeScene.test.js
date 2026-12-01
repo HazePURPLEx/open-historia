@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { MAP_LAYER_ORDER } from "./mapLayerOrder.js";
 import { STRIKE_LAYER_ID, WORLD_COPIES_MOST, buildStrikeVertices, worldCopies } from "./strikeCustomLayer.js";
 import { findPlaceEntry, strikeEnds } from "./strikePlaces.js";
-import { AIRCRAFT_HEIGHT_KM, AIRCRAFT_SHOWN_MOST, APOGEE_SHARE, BEAM, BEAMS_SHOWN_MOST, INTERCEPTOR_HEAD_PX, MISSILES_SHOWN_MOST, CHUTES, LASER, CLOUD, CLOUD_LASTS, FIREWORKS, PRANK, DRONE_PX, DRONE_SHAPE, DRONE_WAVE, GRAVITY, GRAVITY_LASTS, GRAVITY_SNAP, PULSE, SWARM, PULSES_SHOWN_MOST, placeFrom, planStrike, rangeKm, ringOf, strikeItemsAt, strikeLasts } from "./strikeScene.js";
+import { AIRCRAFT_HEIGHT_KM, AIRCRAFT_SHOWN_MOST, APOGEE_SHARE, BEAM, BEAMS_SHOWN_MOST, INTERCEPTOR_HEAD_PX, MISSILES_SHOWN_MOST, CHUTES, LASER, TITAN, CLOUD, CLOUD_LASTS, FIREWORKS, PRANK, DRONE_PX, DRONE_SHAPE, DRONE_WAVE, GRAVITY, GRAVITY_LASTS, GRAVITY_SNAP, PULSE, SWARM, PULSES_SHOWN_MOST, placeFrom, planStrike, rangeKm, ringOf, strikeItemsAt, strikeLasts } from "./strikeScene.js";
 import { forgetStrikeRequests, getStrikeRequest, replayStrikes, showStrikesOfEvent, subscribeStrikeRequests } from "./strikeStore.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -853,4 +853,28 @@ test("a laser strike locks on, charges, then burns a red beam from its launch si
   const met = strikeItemsAt(stopped, fires + 1);
   assert.ok(met.points.some((point) => point.what === "scatter"));
   assert.equal(met.ribbons.filter((ribbon) => ribbon.what === "cut").length, 0);
+});
+
+test("a titan strike: the war robot looms up where it stands, powers up, fires twin lasers from its eyes in volleys, then fades", () => {
+  const titan = plan({ weapon: "titan strike", count: 2 }, { from: MOSCOW, to: KYIV });
+  assert.deepEqual([titan.titan, titan.shown, titan.units.length, titan.hits], [true, 2, 4, true]);
+  const robot = (seconds) => strikeItemsAt(titan, seconds).points.find((point) => point.what === "titan");
+  const standing = robot(TITAN.looms + 0.2);
+  assert.equal(standing.shape, TITAN.shape);
+  // It stands at its own place, upright, and grows as it looms up.
+  assert.ok(rangeKm(standing.at, MOSCOW) < 200);
+  assert.ok(robot(0.3).size < standing.size);
+  // Twin beams from its eyes once it has powered up, each pair cutting side by side across the target.
+  const burning = titan.units[0].start + LASER.locks + LASER.charges + 0.5;
+  const beams = strikeItemsAt(titan, burning).ribbons.filter((ribbon) => ribbon.what === "laser");
+  assert.equal(beams.length, 6, "two beams, each of haze, beam and core");
+  assert.ok(burning > TITAN.looms + TITAN.powers - 0.01);
+  const eyes = strikeItemsAt(titan, burning).points.filter((point) => point.what === "eye");
+  assert.equal(eyes.length, 4);
+  // Gone at the end: no robot, no beams.
+  assert.equal(robot(titan.leaves + 0.1), undefined);
+  assert.deepEqual(strikeItemsAt(titan, titan.lasts + 0.1), { ribbons: [], points: [], discs: [] });
+  // At most this many volleys; all stopped: its beams scatter and cut nothing.
+  assert.equal(plan({ weapon: "titan strike", count: 9 }, { from: MOSCOW, to: KYIV }).shown, TITAN.most);
+  assert.equal(plan({ weapon: "titan strike", count: 1, down: 1 }, { from: MOSCOW, to: KYIV }).hits, false);
 });
