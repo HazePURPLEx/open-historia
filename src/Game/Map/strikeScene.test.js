@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { MAP_LAYER_ORDER } from "./mapLayerOrder.js";
 import { STRIKE_LAYER_ID, WORLD_COPIES_MOST, buildStrikeVertices, worldCopies } from "./strikeCustomLayer.js";
 import { findPlaceEntry, strikeEnds } from "./strikePlaces.js";
-import { AIRCRAFT_HEIGHT_KM, AIRCRAFT_SHOWN_MOST, APOGEE_SHARE, BEAM, BEAMS_SHOWN_MOST, INTERCEPTOR_HEAD_PX, MISSILES_SHOWN_MOST, CLOUD, CLOUD_LASTS, FIREWORKS, PRANK, DRONE_PX, DRONE_SHAPE, DRONE_WAVE, GRAVITY, GRAVITY_LASTS, GRAVITY_SNAP, PULSE, SWARM, PULSES_SHOWN_MOST, placeFrom, planStrike, rangeKm, ringOf, strikeItemsAt, strikeLasts } from "./strikeScene.js";
+import { AIRCRAFT_HEIGHT_KM, AIRCRAFT_SHOWN_MOST, APOGEE_SHARE, BEAM, BEAMS_SHOWN_MOST, INTERCEPTOR_HEAD_PX, MISSILES_SHOWN_MOST, CHUTES, CLOUD, CLOUD_LASTS, FIREWORKS, PRANK, DRONE_PX, DRONE_SHAPE, DRONE_WAVE, GRAVITY, GRAVITY_LASTS, GRAVITY_SNAP, PULSE, SWARM, PULSES_SHOWN_MOST, placeFrom, planStrike, rangeKm, ringOf, strikeItemsAt, strikeLasts } from "./strikeScene.js";
 import { forgetStrikeRequests, getStrikeRequest, replayStrikes, showStrikesOfEvent, subscribeStrikeRequests } from "./strikeStore.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -804,4 +804,26 @@ test("a firework display sends shells up over its place one after another; they 
   const big = plan({ weapon: "firework display", count: 30 }, { from: KYIV, to: KYIV });
   assert.deepEqual(new Set(big.shells.map((shell) => shell.kind)), new Set(["round", "ring", "willow"]));
   assert.deepEqual(strikeItemsAt(show, show.lasts + 0.1), { ribbons: [], points: [], discs: [] });
+});
+
+test("paratroopers fly in transport aircraft and drop soldiers by parachute who drift down and land round the target; an aircraft shot down drops nobody", () => {
+  const drop = plan({ weapon: "paratroopers", count: 3 }, { from: MOSCOW, to: KYIV });
+  assert.deepEqual([drop.paratroopers, drop.aircraft, drop.shown, drop.hits], [true, true, 3, true]);
+  const arrives = Math.max(...drop.units.map((entry) => entry.start + entry.flight));
+  const of = (seconds, what) => strikeItemsAt(drop, seconds).points.filter((point) => point.what === what);
+  // No one jumps before the drop zone; then canopies open, each with a soldier under it.
+  assert.equal(of(drop.units[0].start + drop.units[0].flight * (1 - (CHUTES.zoneKm * 1.5) / drop.km), "canopy").length, 0);
+  const coming = arrives + 1;
+  assert.ok(of(coming, "canopy").length >= 3 * CHUTES.each);
+  assert.equal(of(coming, "soldier").length, 3 * CHUTES.each);
+  // They land near the target and stay a while, then are gone.
+  const landed = arrives + CHUTES.falls * 1.4;
+  const soldiers = of(landed, "soldier");
+  assert.equal(soldiers.length, 3 * CHUTES.each);
+  assert.ok(soldiers.every((point) => rangeKm(point.at, KYIV) < 120));
+  assert.deepEqual(strikeItemsAt(drop, drop.lasts + 0.1), { ribbons: [], points: [], discs: [] });
+  // Two of three shot down: only one stick jumps.
+  const defended = plan({ weapon: "paratroopers", count: 3, down: 2 }, { from: MOSCOW, to: KYIV });
+  const late = Math.max(...defended.units.map((entry) => entry.start + entry.flight)) + CHUTES.falls * 1.2;
+  assert.equal(strikeItemsAt(defended, late).points.filter((point) => point.what === "soldier").length, CHUTES.each);
 });
