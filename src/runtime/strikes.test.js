@@ -14,6 +14,7 @@ import {
   AIRCRAFT_WEAPONS,
   BEAM_WEAPONS,
   PULSE_WEAPONS,
+  CLOUD_WEAPONS,
   NUCLEAR_WEAPONS,
   SEA_LAUNCH_KM,
   STRIKES_KEPT_MOST,
@@ -24,6 +25,7 @@ import {
   fliesAsAircraft,
   isBeam,
   isPulse,
+  cloudOf,
   isNuclear,
   normalizeStrike,
   normalizeStrikes,
@@ -38,7 +40,7 @@ import {
 const strike = (extra = {}) => ({ id: "strike:2024-03-01:0", eventId: "e1", date: "2024-02-20", owner: "Aland", weapon: "silo missile", count: 3, down: 1, from: { name: "structure: Silo North", lng: 21.5, lat: 51.25 }, to: { name: "city: Brod", lng: 30.5, lat: 51.5 }, ...extra });
 
 test("the weapons a strike is made with: three are nuclear, two fly as aircraft, one comes down as a beam, one bursts as a pulse", () => {
-  assert.deepEqual([...STRIKE_WEAPONS], ["silo missile", "submarine missile", "missile strike", "nuclear bomber", "bombing run", "orbital beam", "emp burst"]);
+  assert.deepEqual([...STRIKE_WEAPONS], ["silo missile", "submarine missile", "missile strike", "nuclear bomber", "bombing run", "orbital beam", "emp burst", "chemical missile", "smoke missile", "incendiary missile"]);
   assert.deepEqual(STRIKE_WEAPONS.filter(isNuclear), [...NUCLEAR_WEAPONS]);
   assert.deepEqual([...NUCLEAR_WEAPONS], ["silo missile", "submarine missile", "nuclear bomber"]);
   assert.deepEqual(STRIKE_WEAPONS.filter(fliesAsAircraft), [...AIRCRAFT_WEAPONS]);
@@ -52,6 +54,15 @@ test("the weapons a strike is made with: three are nuclear, two fly as aircraft,
   assert.deepEqual([...PULSE_WEAPONS], ["emp burst"]);
   assert.equal(isNuclear("emp burst") || fliesAsAircraft("emp burst") || isBeam("emp burst"), false);
   assert.equal(normalizeStrike(strike({ weapon: "emp burst" })).weapon, "emp burst");
+  // Three missiles leave a cloud where they land, each of its own kind; nothing else does.
+  assert.deepEqual(STRIKE_WEAPONS.map(cloudOf).filter(Boolean), ["chemical", "smoke", "incendiary"]);
+  assert.deepEqual(Object.keys(CLOUD_WEAPONS), ["chemical missile", "smoke missile", "incendiary missile"]);
+  for (const weapon of Object.keys(CLOUD_WEAPONS)) {
+    assert.equal(isNuclear(weapon) || fliesAsAircraft(weapon) || isBeam(weapon) || isPulse(weapon), false);
+    assert.equal(normalizeStrike(strike({ weapon })).weapon, weapon);
+  }
+  assert.equal(cloudOf("missile strike"), "");
+  assert.equal(cloudOf("toString"), "");
 });
 
 test("a strike is kept as what it is: who, with what, how many, how many shot down, and its two places", () => {

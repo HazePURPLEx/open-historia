@@ -21,6 +21,11 @@
 // lifts. One that is stopped breaks on a shield that ripples, and the lights
 // stay on.
 //
+// A CLOUD MISSILE (chemical, smoke or incendiary) flies as a missile does, but
+// where it lands it only pops, and a cloud of its own colour billows out of it
+// and drifts with the wind: green gas, grey smoke, or a red haze with embers
+// flickering under it. It hangs there a while and thins away.
+//
 // ONE THAT IS INTERCEPTED NEVER ARRIVES. What brings it down is seen leaving
 // the ground on the defenders' side and climbing to meet it; where they meet
 // the missile or the aircraft blows up in the air, and what is left of it
@@ -41,7 +46,7 @@
 // Pure, and nothing here is left to chance twice: the same strike is the same
 // spectacle every time it is played.
 
-import { fliesAsAircraft, isBeam, isNuclear, isPulse } from "../../runtime/strikes.js";
+import { cloudOf, fliesAsAircraft, isBeam, isNuclear, isPulse } from "../../runtime/strikes.js";
 import { mapKm, mapOffset } from "../../../server/mapDistance.js";
 import { currentMapMeasure } from "../../runtime/mapMeasure.js";
 
@@ -145,6 +150,24 @@ const BEAM_STOPPED_AT = 0.84;
 // again after, and between one burst and the next. Then how far its rings reach (km, and at least this many px), how many
 // rings, arcs and lights there are, how far a stopped one's rings get (a share
 // of its reach) and how dark the shadow it leaves is.
+// A cloud missile's cloud: how wide it billows (km, and at least this many px),
+// how many puffs it is made of, how far the wind carries it while it is seen
+// (km, and px), and its times (s): growing, hanging, thinning away. Then how
+// thick it is at most, for each kind (smoke hides what is under it; gas and
+// haze are seen through), and how many embers flicker under a red one.
+export const CLOUD = Object.freeze({
+  km: 46,
+  px: 38,
+  puffs: 12,
+  driftKm: 22,
+  driftPx: 16,
+  grows: 2.0,
+  hangs: 3.0,
+  thins: 3.2,
+  thickest: Object.freeze({ chemical: 0.62, smoke: 0.8, incendiary: 0.62 }),
+  embers: 10,
+});
+export const CLOUD_LASTS = CLOUD.grows + CLOUD.hangs + CLOUD.thins;
 export const PULSES_SHOWN_MOST = 4;
 export const PULSE = Object.freeze({
   burstKm: 40,
@@ -197,6 +220,14 @@ const COLOURS = {
   lights: [1, 0.84, 0.52],
   lightCore: [1, 0.97, 0.86],
   blackout: [0.01, 0.02, 0.05],
+  // The clouds, each with a paler body and a deeper heart: green gas, grey smoke, a red haze and its embers.
+  chemical: [0.55, 0.86, 0.22],
+  chemicalHeart: [0.32, 0.62, 0.1],
+  smoke: [0.6, 0.61, 0.63],
+  smokeHeart: [0.36, 0.37, 0.39],
+  incendiary: [0.92, 0.3, 0.12],
+  incendiaryHeart: [0.7, 0.1, 0.05],
+  ember: [1, 0.62, 0.18],
 };
 
 const clamp = (value, least, most) => Math.min(most, Math.max(least, value));
@@ -332,10 +363,12 @@ export const planStrike = (strike, { from, to, flat = false, kmPerPixel = 0 } = 
   const down = wanted >= count ? shown : wanted === 0 ? 0 : clamp(Math.round((wanted * shown) / count), 1, Math.max(1, shown - 1));
   const lost = fallen(shown, down);
   const seconds = aircraft ? AIRCRAFT_SECONDS : MISSILE_SECONDS;
-  const flight = clamp(seconds[0] + km / (aircraft ? 1300 : 2400), seconds[0], seconds[1]) * (strike.weapon === "missile strike" ? 0.82 : 1);
+  // (A cloud missile is a conventional missile with another warhead: it flies as one.)
+  const flown = cloudOf(strike.weapon) ? "missile strike" : strike.weapon;
+  const flight = clamp(seconds[0] + km / (aircraft ? 1300 : 2400), seconds[0], seconds[1]) * (flown === "missile strike" ? 0.82 : 1);
   // (A bombing run ordered with a strike radius scatters its bombs as wide as it was set: runtime/strikes.js spreadKm.)
   const spread = aircraft ? (nuclear ? 6 : Number(strike.spreadKm) > 0 ? Number(strike.spreadKm) : 24) : nuclear ? 16 : 9;
-  const share = APOGEE_SHARE[strike.weapon] ?? APOGEE_SHARE["silo missile"];
+  const share = APOGEE_SHARE[flown] ?? APOGEE_SHARE["silo missile"];
   const bow = !aircraft && flat ? share * BOW_OF_HEIGHT * bowSide(from, to, share * BOW_OF_HEIGHT) : 0;
   const bearing = bearingOf(from, to);
   const looked = Number.isFinite(kmPerPixel) && kmPerPixel > 0 ? kmPerPixel : 0;
@@ -358,7 +391,7 @@ export const planStrike = (strike, { from, to, flat = false, kmPerPixel = 0 } = 
       // Each row a little more than a place behind the one before, and its outer aircraft behind its middle one.
       start = (row * 1.25 + Math.abs(place) * 0.3) * gapSeconds;
     } else {
-      const [low, high] = APOGEE_KM[strike.weapon] ?? APOGEE_KM["silo missile"];
+      const [low, high] = APOGEE_KM[flown] ?? APOGEE_KM["silo missile"];
       const apogee = clamp(km * share, low, high) * (0.82 + 0.36 * chance(strike.id, index, "apogee"));
       // Each of a salvo on a way of its own: a fan of them on a flat map, a sheaf on a globe.
       const own = chance(strike.id, index, "bend");
@@ -397,6 +430,7 @@ export const planStrike = (strike, { from, to, flat = false, kmPerPixel = 0 } = 
     weapon: strike.weapon,
     nuclear,
     aircraft,
+    cloud: aircraft ? "" : cloudOf(strike.weapon),
     flat: flat === true,
     from: [from[0], from[1]],
     to: [to[0], to[1]],
@@ -409,7 +443,7 @@ export const planStrike = (strike, { from, to, flat = false, kmPerPixel = 0 } = 
     bomber,
     hits: through.length > 0,
     // (Long enough for the last blast to be seen out, and for what was shot down to have fallen.)
-    lasts: last + Math.max(through.length > 0 ? (nuclear ? NUCLEAR.glowFor : 1.8) : 1.2, down > 0 ? AFTER_INTERCEPTION : 0),
+    lasts: last + Math.max(through.length > 0 ? (nuclear ? NUCLEAR.glowFor : cloudOf(strike.weapon) && !aircraft ? CLOUD_LASTS : 1.8) : 1.2, down > 0 ? AFTER_INTERCEPTION : 0),
   };
 };
 
@@ -577,6 +611,47 @@ const burst = (items, at, since, kmPerPixel, scale = 1) => {
     waveRing(items, at, Math.max(0.5, atLeast(BURST.wave, BURST.wavePx) * easeOut(gone)), 1.6, 0.7 * (1 - gone), 1);
   }
 };
+// Where a cloud missile lands: a small pop, then its cloud billowing out and
+// drifting with the wind (one wind for the whole strike), made of puffs that
+// each grow and wander a little; it hangs, then thins away. Under a red one,
+// embers flicker on the ground while it burns.
+const cloudOver = (items, plan, entry, at, since, kmPerPixel) => {
+  if (since < 0) return;
+  // (A pop, not a blast: what it carries is the cloud.)
+  burst(items, at, since, kmPerPixel, 0.55);
+  const kind = plan.cloud;
+  const body = COLOURS[kind];
+  const heart = COLOURS[`${kind}Heart`];
+  const wide = Math.max(CLOUD.km, CLOUD.px * kmPerPixel);
+  const wind = chance(plan.id, 0, "wind") * 360;
+  const drift = Math.max(CLOUD.driftKm, CLOUD.driftPx * kmPerPixel) * clamp(since / CLOUD_LASTS, 0, 1);
+  const grown = easeOut(since / CLOUD.grows);
+  const thinning = since - CLOUD.grows - CLOUD.hangs;
+  const left = thinning < 0 ? 1 : 1 - clamp(thinning / CLOUD.thins, 0, 1);
+  if (left <= 0) return;
+  const thick = CLOUD.thickest[kind] * left * Math.min(1, since / 0.35);
+  const centre = placeFrom(at, wind, drift);
+  for (let puff = 0; puff < CLOUD.puffs; puff += 1) {
+    const key = entry.index * 100 + puff;
+    // Each puff sits a little off the middle, farther downwind the later it is, and swells as it goes.
+    const away = wide * 0.55 * Math.sqrt(chance(plan.id, key, "puffAway")) * grown;
+    const bearing = wind + (chance(plan.id, key, "puffBearing") - 0.5) * 300;
+    const wander = Math.sin(since * (0.6 + chance(plan.id, key, "puffWander")) + puff) * wide * 0.05;
+    const where = placeFrom(placeFrom(centre, bearing, away), wind + 90, wander);
+    const size = wide * (0.3 + 0.25 * chance(plan.id, key, "puffSize")) * (0.35 + 0.65 * grown);
+    items.discs.push({ centre: where, km: Math.max(0.5, size), colour: body, alpha: thick * (0.55 + 0.3 * chance(plan.id, key, "puffThick")) });
+  }
+  // Its heart, thickest where it came out.
+  items.discs.push({ centre: placeFrom(at, wind, drift * 0.5), km: Math.max(0.5, wide * 0.32 * (0.4 + 0.6 * grown)), colour: heart, alpha: thick * 0.8 });
+  if (kind !== "incendiary") return;
+  for (let ember = 0; ember < CLOUD.embers; ember += 1) {
+    const key = entry.index * 100 + ember;
+    const where = placeFrom(at, chance(plan.id, key, "emberBearing") * 360, wide * 0.45 * Math.sqrt(chance(plan.id, key, "emberAway")));
+    const flicker = 0.55 + 0.45 * Math.sin(since * (7 + 5 * chance(plan.id, key, "emberBeat")) + ember * 2.1);
+    items.points.push({ at: [where[0], where[1], 2], size: 7 + 6 * chance(plan.id, key, "emberSize"), shape: 0, colour: COLOURS.ember, alpha: 0.9 * flicker * left * Math.min(1, since / 0.5), what: "ember" });
+  }
+};
+
 // What is sent up at one that is intercepted: it leaves the ground `seconds`
 // before the two meet and climbs to where they do, a cold streak against the
 // fire of the attack. `since` is the time since they met (under nothing before).
@@ -730,6 +805,7 @@ export const strikeItemsAt = (plan, seconds, { kmPerPixel = 0 } = {}) => {
       if (landed < 0) continue;
       const ended = entry.way(1);
       if (plan.nuclear) nuclearBlast(items, ended, landed, scale);
+      else if (plan.cloud) cloudOver(items, plan, entry, ended, landed, scale);
       else burst(items, ended, landed, scale, 1.25);
       continue;
     }
