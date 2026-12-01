@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { MAP_LAYER_ORDER } from "./mapLayerOrder.js";
 import { STRIKE_LAYER_ID, WORLD_COPIES_MOST, buildStrikeVertices, worldCopies } from "./strikeCustomLayer.js";
 import { findPlaceEntry, strikeEnds } from "./strikePlaces.js";
-import { AIRCRAFT_HEIGHT_KM, AIRCRAFT_SHOWN_MOST, APOGEE_SHARE, BEAM, BEAMS_SHOWN_MOST, INTERCEPTOR_HEAD_PX, MISSILES_SHOWN_MOST, PULSE, PULSES_SHOWN_MOST, placeFrom, planStrike, rangeKm, ringOf, strikeItemsAt, strikeLasts } from "./strikeScene.js";
+import { AIRCRAFT_HEIGHT_KM, AIRCRAFT_SHOWN_MOST, APOGEE_SHARE, BEAM, BEAMS_SHOWN_MOST, INTERCEPTOR_HEAD_PX, MISSILES_SHOWN_MOST, CLOUD, CLOUD_LASTS, PULSE, PULSES_SHOWN_MOST, placeFrom, planStrike, rangeKm, ringOf, strikeItemsAt, strikeLasts } from "./strikeScene.js";
 import { forgetStrikeRequests, getStrikeRequest, replayStrikes, showStrikesOfEvent, subscribeStrikeRequests } from "./strikeStore.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -617,4 +617,39 @@ test("a strike of many pulses is a few, one after another, and one that is stopp
     assert.equal(items.points.filter((point) => point.what === "lights").length, PULSE.lights);
   }
   assert.ok(strikeItemsAt(stopped, PULSE.gathers + 0.3).points.some((point) => point.what === "shield" && point.shape === 3));
+});
+
+test("a chemical, smoke or incendiary missile flies as a missile, pops where it lands and leaves a cloud of its own colour that drifts and thins away", () => {
+  const plain = plan({ weapon: "missile strike" }, { from: MOSCOW, to: KYIV });
+  const colours = new Set();
+  for (const [weapon, kind] of [["chemical missile", "chemical"], ["smoke missile", "smoke"], ["incendiary missile", "incendiary"]]) {
+    const laid = plan({ weapon }, { from: MOSCOW, to: KYIV });
+    assert.deepEqual([laid.cloud, laid.nuclear, laid.aircraft, laid.hits], [kind, false, false, true]);
+    // It flies the very way a missile does.
+    assert.deepEqual([laid.units[0].start, laid.units[0].flight], [plain.units[0].start, plain.units[0].flight]);
+    assert.ok(rangeKm(laid.units[0].way(1), KYIV) < 0.5);
+    const lands = laid.units[0].start + laid.units[0].flight;
+    // Before it lands: no cloud.
+    assert.equal(strikeItemsAt(laid, lands - 0.5).discs.length, 0);
+    // Hanging: a cloud of puffs and a heart, of its own colour, drifted downwind of where it landed.
+    const hanging = strikeItemsAt(laid, lands + CLOUD.grows + 0.5);
+    const cloud = hanging.discs;
+    assert.ok(cloud.length >= CLOUD.puffs + 1);
+    colours.add(JSON.stringify(cloud[0].colour));
+    const later = strikeItemsAt(laid, lands + CLOUD.grows + CLOUD.hangs).discs.at(-1).centre;
+    assert.ok(rangeKm(later, KYIV) > rangeKm(cloud.at(-1).centre, KYIV), "it drifts");
+    // Only a red one has embers under it.
+    assert.equal(hanging.points.some((point) => point.what === "ember"), kind === "incendiary");
+    // It thins away, and the strike is over when it has.
+    assert.equal(laid.lasts, lands + CLOUD_LASTS);
+    assert.deepEqual(strikeItemsAt(laid, laid.lasts + 0.1), { ribbons: [], points: [], discs: [] });
+    // One shot down leaves no cloud.
+    const stopped = plan({ weapon, count: 1, down: 1 }, { from: MOSCOW, to: KYIV });
+    for (let seconds = 0; seconds <= stopped.lasts; seconds += 0.25) assert.ok(strikeItemsAt(stopped, seconds).points.every((point) => point.what !== "ember"));
+    assert.equal(stopped.hits, false);
+  }
+  // Green, grey and red: three different colours.
+  assert.equal(colours.size, 3);
+  // A plain missile still blasts and leaves no cloud.
+  assert.equal(plain.cloud, "");
 });

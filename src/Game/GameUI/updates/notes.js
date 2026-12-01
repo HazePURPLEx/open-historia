@@ -62,13 +62,14 @@ const NEW_UPDATES = [
     channel: "beta",
     banners: [
       {
-        title: "Beams and pulses from the sky on the map",
+        title: "Beams, pulses and clouds of gas and smoke on the map",
         items: [
           "An ion cannon, an orbital laser or any other beam from the sky is now played on the map when an event tells of one.",
           "The beam gathers high above, comes down onto its target and burns there, leaving a scorch that glows on after it.",
           "A beam that is deflected stops on a shield above its target, which ripples where it meets it.",
           "An electromagnetic pulse is played too: it flashes high over its target, and rings of charge race out over the ground.",
           "Under the pulse the lights flicker and go out, and the place stays dark until its power comes back. One that is stopped breaks on a shield.",
+          "Chemical, smoke and incendiary missiles are played too: each leaves a drifting cloud where it lands, green gas, grey smoke or a burning red haze.",
         ],
       },
     ],
