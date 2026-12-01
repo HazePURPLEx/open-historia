@@ -69,7 +69,7 @@ const NEW_UPDATES = [
           "A beam that is deflected stops on a shield above its target, which ripples where it meets it.",
           "An electromagnetic pulse is played too: it flashes high over its target, and rings of charge race out over the ground.",
           "Under the pulse the lights flicker and go out, and the place stays dark until its power comes back. One that is stopped breaks on a shield.",
-          "Chemical, smoke and incendiary missiles are played too: each leaves a drifting cloud where it lands, green gas, grey smoke or a burning red haze.",
+          "Chemical, smoke, incendiary and white phosphorus strikes are played too: each leaves a drifting cloud, green gas, grey smoke, a burning red haze or white smoke under a rain of burning streamers.",
         ],
       },
     ],

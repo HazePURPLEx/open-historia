@@ -21,10 +21,12 @@
 // lifts. One that is stopped breaks on a shield that ripples, and the lights
 // stay on.
 //
-// A CLOUD MISSILE (chemical, smoke or incendiary) flies as a missile does, but
+// A CLOUD MISSILE (chemical, smoke, incendiary or white phosphorus) flies as a missile does, but
 // where it lands it only pops, and a cloud of its own colour billows out of it
 // and drifts with the wind: green gas, grey smoke, or a red haze with embers
-// flickering under it. It hangs there a while and thins away.
+// flickering under it. White phosphorus bursts in the air above instead, and
+// burning streamers rain down from it trailing white smoke, then its white
+// cloud hangs with white-hot sparks under it. It hangs there a while and thins away.
 //
 // ONE THAT IS INTERCEPTED NEVER ARRIVES. What brings it down is seen leaving
 // the ground on the defenders' side and climbing to meet it; where they meet
@@ -164,8 +166,15 @@ export const CLOUD = Object.freeze({
   grows: 2.0,
   hangs: 3.0,
   thins: 3.2,
-  thickest: Object.freeze({ chemical: 0.62, smoke: 0.8, incendiary: 0.62 }),
+  thickest: Object.freeze({ chemical: 0.62, smoke: 0.8, incendiary: 0.62, phosphorus: 0.78 }),
   embers: 10,
+  // White phosphorus: how high it bursts (km), how many streamers fall, how far out they land (share of the cloud), and how long they fall (s).
+  burstKm: 2.5,
+  streamers: 11,
+  streamerReach: 0.95,
+  // (Its cloud comes out of where they fall, this long after the burst, s.)
+  smokeAfter: 0.9,
+  falls: 1.4,
 });
 export const CLOUD_LASTS = CLOUD.grows + CLOUD.hangs + CLOUD.thins;
 export const PULSES_SHOWN_MOST = 4;
@@ -228,6 +237,9 @@ const COLOURS = {
   incendiary: [0.92, 0.3, 0.12],
   incendiaryHeart: [0.7, 0.1, 0.05],
   ember: [1, 0.62, 0.18],
+  phosphorus: [0.95, 0.96, 0.94],
+  phosphorusHeart: [0.8, 0.82, 0.82],
+  phosphorusSpark: [1, 1, 0.9],
 };
 
 const clamp = (value, least, most) => Math.min(most, Math.max(least, value));
@@ -443,7 +455,7 @@ export const planStrike = (strike, { from, to, flat = false, kmPerPixel = 0 } = 
     bomber,
     hits: through.length > 0,
     // (Long enough for the last blast to be seen out, and for what was shot down to have fallen.)
-    lasts: last + Math.max(through.length > 0 ? (nuclear ? NUCLEAR.glowFor : cloudOf(strike.weapon) && !aircraft ? CLOUD_LASTS : 1.8) : 1.2, down > 0 ? AFTER_INTERCEPTION : 0),
+    lasts: last + Math.max(through.length > 0 ? (nuclear ? NUCLEAR.glowFor : cloudOf(strike.weapon) && !aircraft ? CLOUD_LASTS + (cloudOf(strike.weapon) === "phosphorus" ? CLOUD.smokeAfter : 0) : 1.8) : 1.2, down > 0 ? AFTER_INTERCEPTION : 0),
   };
 };
 
@@ -617,9 +629,13 @@ const burst = (items, at, since, kmPerPixel, scale = 1) => {
 // embers flicker on the ground while it burns.
 const cloudOver = (items, plan, entry, at, since, kmPerPixel) => {
   if (since < 0) return;
-  // (A pop, not a blast: what it carries is the cloud.)
-  burst(items, at, since, kmPerPixel, 0.55);
   const kind = plan.cloud;
+  // (A pop, not a blast: what it carries is the cloud. White phosphorus pops in the air and rains down.)
+  if (kind === "phosphorus") {
+    phosphorusRain(items, plan, entry, at, since, kmPerPixel);
+    since -= CLOUD.smokeAfter;
+    if (since < 0) return;
+  } else burst(items, at, since, kmPerPixel, 0.55);
   const body = COLOURS[kind];
   const heart = COLOURS[`${kind}Heart`];
   const wide = Math.max(CLOUD.km, CLOUD.px * kmPerPixel);
@@ -643,12 +659,40 @@ const cloudOver = (items, plan, entry, at, since, kmPerPixel) => {
   }
   // Its heart, thickest where it came out.
   items.discs.push({ centre: placeFrom(at, wind, drift * 0.5), km: Math.max(0.5, wide * 0.32 * (0.4 + 0.6 * grown)), colour: heart, alpha: thick * 0.8 });
-  if (kind !== "incendiary") return;
+  if (kind !== "incendiary" && kind !== "phosphorus") return;
+  const spark = kind === "phosphorus" ? COLOURS.phosphorusSpark : COLOURS.ember;
   for (let ember = 0; ember < CLOUD.embers; ember += 1) {
     const key = entry.index * 100 + ember;
     const where = placeFrom(at, chance(plan.id, key, "emberBearing") * 360, wide * 0.45 * Math.sqrt(chance(plan.id, key, "emberAway")));
     const flicker = 0.55 + 0.45 * Math.sin(since * (7 + 5 * chance(plan.id, key, "emberBeat")) + ember * 2.1);
-    items.points.push({ at: [where[0], where[1], 2], size: 7 + 6 * chance(plan.id, key, "emberSize"), shape: 0, colour: COLOURS.ember, alpha: 0.9 * flicker * left * Math.min(1, since / 0.5), what: "ember" });
+    items.points.push({ at: [where[0], where[1], 2], size: 7 + 6 * chance(plan.id, key, "emberSize"), shape: 0, colour: spark, alpha: 0.9 * flicker * left * Math.min(1, since / 0.5), what: "ember" });
+  }
+};
+
+// White phosphorus bursting above where it lands: a white flash in the air,
+// then burning streamers arcing down and out from it, each a white-hot head
+// trailing white smoke that hangs a moment after it has fallen.
+const phosphorusRain = (items, plan, entry, at, since, kmPerPixel) => {
+  const high = CLOUD.burstKm;
+  if (since < 0.6) items.points.push({ at: [at[0], at[1], high], size: 14 + 40 * easeOut(since / 0.25), shape: 2, colour: COLOURS.phosphorusSpark, alpha: 1 - since / 0.6, what: "phosphorus" });
+  const smokeFor = CLOUD.falls + 1.4;
+  if (since > smokeFor) return;
+  const wide = Math.max(CLOUD.km, CLOUD.px * kmPerPixel);
+  for (let streamer = 0; streamer < CLOUD.streamers; streamer += 1) {
+    const key = entry.index * 100 + streamer;
+    const ends = placeFrom(at, (streamer / CLOUD.streamers) * 360 + 25 * chance(plan.id, key, "streamerTurn"), wide * CLOUD.streamerReach * (0.5 + 0.5 * chance(plan.id, key, "streamerReach")));
+    const fall = CLOUD.falls * (0.8 + 0.4 * chance(plan.id, key, "streamerFall"));
+    const gone = clamp(since / fall, 0, 1);
+    // Out fast, then down: each bows over like a willow branch.
+    const along = (part) => {
+      const out = easeOut(part);
+      return [at[0] + (ends[0] - at[0]) * out, at[1] + (ends[1] - at[1]) * out, high * (1 - part * part)];
+    };
+    const points = [];
+    for (let step = 0; step <= 10; step += 1) points.push(along((gone * step) / 10));
+    const fade = since < fall ? 1 : 1 - clamp((since - fall) / 1.4, 0, 1);
+    items.ribbons.push({ points, width: 6, colour: COLOURS.phosphorus, from: 0.35 * fade, to: 0.8 * fade, what: "phosphorus" });
+    if (gone < 1) items.points.push({ at: along(gone), size: 9, shape: 2, colour: COLOURS.phosphorusSpark, alpha: 1, what: "phosphorus" });
   }
 };
 

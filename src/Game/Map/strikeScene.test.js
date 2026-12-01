@@ -622,7 +622,7 @@ test("a strike of many pulses is a few, one after another, and one that is stopp
 test("a chemical, smoke or incendiary missile flies as a missile, pops where it lands and leaves a cloud of its own colour that drifts and thins away", () => {
   const plain = plan({ weapon: "missile strike" }, { from: MOSCOW, to: KYIV });
   const colours = new Set();
-  for (const [weapon, kind] of [["chemical missile", "chemical"], ["smoke missile", "smoke"], ["incendiary missile", "incendiary"]]) {
+  for (const [weapon, kind] of [["chemical missile", "chemical"], ["smoke missile", "smoke"], ["incendiary missile", "incendiary"], ["white phosphorus", "phosphorus"]]) {
     const laid = plan({ weapon }, { from: MOSCOW, to: KYIV });
     assert.deepEqual([laid.cloud, laid.nuclear, laid.aircraft, laid.hits], [kind, false, false, true]);
     // It flies the very way a missile does.
@@ -632,24 +632,37 @@ test("a chemical, smoke or incendiary missile flies as a missile, pops where it 
     // Before it lands: no cloud.
     assert.equal(strikeItemsAt(laid, lands - 0.5).discs.length, 0);
     // Hanging: a cloud of puffs and a heart, of its own colour, drifted downwind of where it landed.
-    const hanging = strikeItemsAt(laid, lands + CLOUD.grows + 0.5);
+    const hanging = strikeItemsAt(laid, lands + CLOUD.grows + 1.5);
     const cloud = hanging.discs;
     assert.ok(cloud.length >= CLOUD.puffs + 1);
     colours.add(JSON.stringify(cloud[0].colour));
     const later = strikeItemsAt(laid, lands + CLOUD.grows + CLOUD.hangs).discs.at(-1).centre;
     assert.ok(rangeKm(later, KYIV) > rangeKm(cloud.at(-1).centre, KYIV), "it drifts");
     // Only a red one has embers under it.
-    assert.equal(hanging.points.some((point) => point.what === "ember"), kind === "incendiary");
+    assert.equal(hanging.points.some((point) => point.what === "ember"), kind === "incendiary" || kind === "phosphorus");
     // It thins away, and the strike is over when it has.
-    assert.equal(laid.lasts, lands + CLOUD_LASTS);
+    assert.equal(laid.lasts, lands + CLOUD_LASTS + (kind === "phosphorus" ? CLOUD.smokeAfter : 0));
     assert.deepEqual(strikeItemsAt(laid, laid.lasts + 0.1), { ribbons: [], points: [], discs: [] });
     // One shot down leaves no cloud.
     const stopped = plan({ weapon, count: 1, down: 1 }, { from: MOSCOW, to: KYIV });
     for (let seconds = 0; seconds <= stopped.lasts; seconds += 0.25) assert.ok(strikeItemsAt(stopped, seconds).points.every((point) => point.what !== "ember"));
     assert.equal(stopped.hits, false);
   }
-  // Green, grey and red: three different colours.
-  assert.equal(colours.size, 3);
+  // Green, grey, red and white: four different colours.
+  assert.equal(colours.size, 4);
   // A plain missile still blasts and leaves no cloud.
   assert.equal(plain.cloud, "");
+});
+
+test("white phosphorus bursts in the air over its target and rains burning streamers down onto it", () => {
+  const laid = plan({ weapon: "white phosphorus" }, { from: MOSCOW, to: KYIV });
+  const lands = laid.units[0].start + laid.units[0].flight;
+  const raining = strikeItemsAt(laid, lands + CLOUD.falls * 0.5);
+  const streamers = raining.ribbons.filter((ribbon) => ribbon.what === "phosphorus");
+  assert.equal(streamers.length, CLOUD.streamers);
+  // They start high over it and come down.
+  assert.ok(streamers.every((ribbon) => ribbon.points[0][2] === CLOUD.burstKm && ribbon.points.at(-1)[2] < CLOUD.burstKm));
+  assert.ok(raining.points.filter((point) => point.what === "phosphorus").length >= CLOUD.streamers);
+  // Long after, only its cloud is left.
+  assert.equal(strikeItemsAt(laid, lands + CLOUD.grows + CLOUD.hangs).ribbons.length, 0);
 });
