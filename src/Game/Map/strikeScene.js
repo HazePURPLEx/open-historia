@@ -281,6 +281,8 @@ export const GRAVITY_LASTS = GRAVITY_SNAP + Math.max(GRAVITY.scarFor, GRAVITY.ri
 // (px): one alone, one of a wave, one of a swarm.
 // (A drone's shadow is drawn as its shape and two, and lies this many px off it.)
 export const DRONE_SHAPE = Object.freeze({ delta: 4, quad: 5, shadowOf: 2 });
+// A transport aircraft's shape, and its shadow's (see strikeCustomLayer.js); and how much larger it is drawn than a bomber.
+export const TRANSPORT_SHAPE = Object.freeze({ plane: 8, shadow: 9, larger: 1.3 });
 export const DRONE_PX = Object.freeze({ single: 28, wave: 21, swarm: 17 });
 const DRONE_SHADOW_PX = 6;
 // A drone strike of more than one: the most drawn, how long after each other
@@ -366,6 +368,7 @@ const COLOURS = {
   incendiaryHeart: [0.7, 0.1, 0.05],
   ember: [1, 0.62, 0.18],
   void: [0.01, 0.01, 0.025],
+  transport: [0.5, 0.54, 0.5],
   canopy: [0.93, 0.94, 0.88],
   canopyEdge: [0.2, 0.24, 0.18],
   soldier: [0.16, 0.2, 0.12],
@@ -1458,15 +1461,17 @@ export const strikeItemsAt = (plan, seconds, { kmPerPixel = 0 } = {}) => {
         const seen = share > 1.04 ? 1 - clamp((share - 1.04) / (FLIES_ON - 1.04), 0, 1) : 1;
         const at = place(head);
         const toward = place(head + 0.012);
-        const size = planeSize;
+        // (Paratroopers' are transports, larger, with a shape and a shadow of their own.)
+        const carrier = plan.paratroopers;
+        const size = planeSize * (carrier ? TRANSPORT_SHAPE.larger : 1);
         // Its shadow, on the ground a little way off.
         const off = Math.min(at[2] * SHADOW_OF_HEIGHT, scale > 0 ? SHADOW_PX_MOST * scale : Infinity);
         if (off > 0) {
           const under = placeFrom(at, SHADOW_BEARING, off);
           const ahead = placeFrom(toward, SHADOW_BEARING, off);
-          items.points.push({ at: [under[0], under[1], 0], toward: [ahead[0], ahead[1], 0], size, shape: 1, colour: COLOURS.shadow, alpha: 0.34 * seen });
+          items.points.push({ at: [under[0], under[1], 0], toward: [ahead[0], ahead[1], 0], size, shape: carrier ? TRANSPORT_SHAPE.shadow : 1, colour: COLOURS.shadow, alpha: 0.34 * seen });
         }
-        items.points.push({ at, toward, size, shape: 1, colour: COLOURS.aircraft, alpha: seen });
+        items.points.push({ at, toward, size, shape: carrier ? TRANSPORT_SHAPE.plane : 1, colour: carrier ? COLOURS.transport : COLOURS.aircraft, alpha: seen });
       } else {
         items.points.push({ at: place(head), size: 9, shape: 0, colour: COLOURS.head, alpha: 1 });
         // The fire of its launch, while it is still low; from a submarine, the water it breaks.

@@ -138,7 +138,7 @@ void main() {
 }`;
 // A point is a glow, an aircraft seen from above and turned the way it flies,
 // a flash, a ring, a delta-winged attack drone or a quadcopter drone, each
-// drone turned the way it flies, or a drone's shadow. (An aircraft has a dark edge so that it is
+// drone turned the way it flies, or a drone's shadow; or a transport aircraft, or its shadow. (An aircraft has a dark edge so that it is
 // seen on pale ground; a drone, dark itself, a pale one so that it is seen on dark.)
 const POINT_FRAGMENT = `#version 300 es
 precision mediump float;
@@ -152,6 +152,21 @@ float aircraft(vec2 q, float grow) {
   float wing = step(side, 0.9 + grow) * step(q.x, 0.26 - 0.55 * side + grow) * step(-0.06 - 0.36 * side - grow, q.x);
   float tail = step(side, 0.36 + grow) * step(-0.9 - grow, q.x) * step(q.x, -0.62 + grow);
   return max(body, max(wing, tail));
+}
+// A transport aircraft seen from above, as paratroopers jump from: a long,
+// broad body with a rounded nose, straight wings set high, four engines
+// standing forward of them with the blur of their propellers, and a broad tail.
+vec2 transport(vec2 q, float grow) {
+  float side = abs(q.y);
+  float taper = clamp((0.86 - q.x) / 0.16, 0.0, 1.0);
+  float body = step(side, 0.12 * sqrt(taper) + grow) * step(-0.84 - grow, q.x) * step(q.x, 0.86 + grow);
+  float wing = step(side, 0.92 + grow) * step(q.x, 0.2 - 0.05 * side + grow) * step(0.03 + 0.04 * side - grow, q.x);
+  float engine = step(q.x, 0.36 + grow) * step(0.1 - grow, q.x) * max(step(abs(side - 0.33), 0.045 + grow), step(abs(side - 0.6), 0.045 + grow));
+  float props = step(abs(q.x - 0.39), 0.025 + grow) * max(step(abs(side - 0.33), 0.13 + grow), step(abs(side - 0.6), 0.13 + grow));
+  float tail = step(side, 0.38 + grow) * step(-0.84 - grow, q.x) * step(q.x, -0.66 + grow);
+  float there = max(max(body, wing), max(max(engine, tail), props * 0.45));
+  float light = engine > 0.5 ? 0.7 : body > 0.5 ? 1.25 : props > 0.5 ? 2.2 : tail > 0.5 ? 1.0 : 0.9;
+  return vec2(there, light);
 }
 // A delta-winged attack drone seen from above: a long body with a rounded
 // nose, a swept wing with cropped tips, upright fins at the tips, and the blur
@@ -203,15 +218,17 @@ void main() {
   } else if (v_shape < 3.5) {
     seen = smoothstep(0.6, 0.78, far) * smoothstep(1.0, 0.86, far);
   } else {
-    // A drone (4, 5), or its shadow on the ground (6, 7): the shadow has no edge and no shading.
+    // A drone (4, 5), or its shadow on the ground (6, 7); a transport aircraft (8), or its shadow (9).
+    // A shadow has no edge and no shading.
     vec2 q = vec2(dot(p, v_way), dot(p, vec2(-v_way.y, v_way.x)));
+    bool carrier = v_shape > 7.5;
     bool delta = v_shape < 4.5 || (v_shape > 5.5 && v_shape < 6.5);
-    bool shadow = v_shape > 5.5;
-    vec2 inner = delta ? deltaDrone(q, 0.0) : quadDrone(q, 0.0);
+    bool shadow = (v_shape > 5.5 && v_shape < 7.5) || v_shape > 8.5;
+    vec2 inner = carrier ? transport(q, 0.0) : delta ? deltaDrone(q, 0.0) : quadDrone(q, 0.0);
     if (shadow) {
       seen = inner.x;
     } else {
-      vec2 edge = delta ? deltaDrone(q, 0.08) : quadDrone(q, 0.08);
+      vec2 edge = carrier ? transport(q, 0.07) : delta ? deltaDrone(q, 0.08) : quadDrone(q, 0.08);
       tint = inner.x > 0.01 ? min(tint * inner.y, vec3(1.0)) : vec3(0.86, 0.88, 0.9);
       seen = max(inner.x, edge.x * 0.9);
     }
