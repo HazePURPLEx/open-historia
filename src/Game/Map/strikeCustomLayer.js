@@ -138,7 +138,7 @@ void main() {
 }`;
 // A point is a glow, an aircraft seen from above and turned the way it flies,
 // a flash, a ring, a delta-winged attack drone or a quadcopter drone, each
-// drone turned the way it flies, or a drone's shadow; or a transport aircraft, or its shadow; or a parachute or the soldier under it. (An aircraft has a dark edge so that it is
+// drone turned the way it flies, or a drone's shadow; or a transport aircraft, or its shadow; or a parachute or the soldier under it; or a colossal war robot. (An aircraft has a dark edge so that it is
 // seen on pale ground; a drone, dark itself, a pale one so that it is seen on dark.)
 const POINT_FRAGMENT = `#version 300 es
 precision mediump float;
@@ -195,6 +195,47 @@ vec2 soldier(vec2 q, float grow) {
   float legs = segment(m, vec2(-0.08, 0.07), vec2(-0.72, 0.2), 0.08 + grow);
   return vec2(max(max(head, body), max(arms, legs)), head > 0.5 ? 1.3 : 1.0);
 }
+// A colossal war robot, standing, upright (its head toward the way it is
+// turned), seen from the front, lit from its left: angular armoured shoulders
+// with long cannons on them, a hunched helmet sunk between them with a dark
+// visor and two slit eyes, a broad chest of plates in a V over a core, tapering
+// to a ribbed waist; arms of a dark frame with elbow joints, armoured gauntlets
+// and heavy fists; armoured thighs, knee plates and dark shins on broad feet,
+// set wide. Its armour is of its colour; its frame is gunmetal (a light under
+// 0); its eyes and core glow (a light over 2.5).
+vec2 titan(vec2 q, float grow) {
+  vec2 m = vec2(q.x, abs(q.y));
+  float lit = q.y < 0.0 ? 1.15 : 0.85;
+  float feet = step(abs(m.y - 0.26), 0.14 + grow) * step(-0.97 - grow, q.x) * step(q.x, -0.86 + grow);
+  float shins = segment(m, vec2(-0.86, 0.27), vec2(-0.5, 0.22), 0.085 + grow);
+  float knees = step(length(m - vec2(-0.5, 0.22)), 0.09 + grow);
+  float thighs = segment(m, vec2(-0.5, 0.22), vec2(-0.24, 0.15), 0.1 + grow);
+  float hips = step(m.y, 0.2 + grow) * step(-0.3 - grow, q.x) * step(q.x, -0.16 + grow);
+  float belly = step(m.y, 0.15 + grow) * step(-0.18 - grow, q.x) * step(q.x, 0.05 + grow);
+  float spread = 0.2 + 0.16 * clamp((q.x - 0.02) / 0.34, 0.0, 1.0) - 2.0 * max(q.x - 0.36, 0.0);
+  float chest = step(m.y, spread + grow) * step(0.02 - grow, q.x) * step(q.x, 0.42 + grow);
+  float plates = step(0.26 - grow, q.x) * step(0.3 - grow, m.y) * step(m.y, 0.62 + grow) * step(q.x, 0.56 - (m.y - 0.3) * 0.5 + grow) * step(0.26 + (m.y - 0.3) * 0.3 - grow, q.x);
+  float barrels = segment(m, vec2(0.5, 0.43), vec2(0.86, 0.43), 0.035 + grow);
+  float upper = segment(m, vec2(0.3, 0.56), vec2(0.02, 0.62), 0.07 + grow);
+  float elbows = step(length(m - vec2(0.02, 0.62)), 0.065 + grow);
+  float gauntlets = segment(m, vec2(0.0, 0.62), vec2(-0.32, 0.64), 0.1 + grow);
+  float fists = step(length(m - vec2(-0.41, 0.64)), 0.08 + grow);
+  float neck = step(m.y, 0.06 + grow) * step(0.38 - grow, q.x) * step(q.x, 0.48 + grow);
+  float helmet = step(m.y, 0.12 - 0.6 * max(q.x - 0.58, 0.0) + grow) * step(0.44 - grow, q.x) * step(q.x, 0.67 + grow);
+  float visor = helmet * step(0.52, q.x) * step(q.x, 0.585) * step(m.y, 0.1);
+  float eyes = step(length((m - vec2(0.553, 0.055)) * vec2(1.0, 0.55)), 0.022);
+  float core = step(length(q - vec2(0.2, 0.0)), 0.065);
+  float seam = chest * step(abs(m.y - (0.42 - q.x) * 0.55), 0.012) + belly * step(abs(fract((q.x + 0.18) / 0.06) - 0.5), 0.1);
+  float frame = max(max(shins, hips), max(max(belly, upper), max(max(elbows, fists), max(neck, barrels))));
+  float armour = max(max(feet, max(knees, thighs)), max(max(chest, plates), max(gauntlets, helmet)));
+  float there = max(frame, armour);
+  float light = (eyes > 0.5 || core > 0.5) ? 3.0
+    : visor > 0.5 ? -0.25
+    : seam > 0.5 ? (armour > 0.5 ? 0.5 : -0.5)
+    : armour > 0.5 ? lit
+    : -lit;
+  return vec2(there, light);
+}
 // A delta-winged attack drone seen from above: a long body with a rounded
 // nose, a swept wing with cropped tips, upright fins at the tips, and the blur
 // of a pusher propeller across its tail. Returns how much of it is there
@@ -250,17 +291,20 @@ void main() {
     vec2 q = vec2(dot(p, v_way), dot(p, vec2(-v_way.y, v_way.x)));
     // A parachute's canopy (10), with a dark hem rather than a pale one; a soldier hanging from it (11).
     bool chute = v_shape > 9.5 && v_shape < 10.5;
-    bool man = v_shape > 10.5;
+    bool man = v_shape > 10.5 && v_shape < 11.5;
+    // A colossal war robot (12), with a dark edge, its eyes and core glowing.
+    bool giant = v_shape > 11.5;
     bool carrier = v_shape > 7.5 && v_shape < 9.5;
     bool delta = v_shape < 4.5 || (v_shape > 5.5 && v_shape < 6.5);
     bool shadow = (v_shape > 5.5 && v_shape < 7.5) || (v_shape > 8.5 && v_shape < 9.5);
-    vec2 inner = man ? soldier(q, 0.0) : chute ? canopy(q, 0.0) : carrier ? transport(q, 0.0) : delta ? deltaDrone(q, 0.0) : quadDrone(q, 0.0);
+    vec2 inner = giant ? titan(q, 0.0) : man ? soldier(q, 0.0) : chute ? canopy(q, 0.0) : carrier ? transport(q, 0.0) : delta ? deltaDrone(q, 0.0) : quadDrone(q, 0.0);
     if (shadow) {
       seen = inner.x;
     } else {
-      vec2 edge = man ? soldier(q, 0.09) : chute ? canopy(q, 0.07) : carrier ? transport(q, 0.07) : delta ? deltaDrone(q, 0.08) : quadDrone(q, 0.08);
-      vec3 rim = chute ? tint * 0.4 : vec3(0.86, 0.88, 0.9);
-      tint = inner.x > 0.01 ? min(tint * inner.y, vec3(1.0)) : rim;
+      vec2 edge = giant ? titan(q, 0.05) : man ? soldier(q, 0.09) : chute ? canopy(q, 0.07) : carrier ? transport(q, 0.07) : delta ? deltaDrone(q, 0.08) : quadDrone(q, 0.08);
+      vec3 rim = giant ? vec3(0.03, 0.02, 0.02) : chute ? tint * 0.4 : vec3(0.86, 0.88, 0.9);
+      // (A light under 0 is of a robot's gunmetal frame, not its colour.)
+      tint = inner.x > 0.01 ? (inner.y > 2.5 ? vec3(1.0, 0.32, 0.22) : inner.y < 0.0 ? vec3(0.2, 0.21, 0.24) * -inner.y : min(tint * inner.y, vec3(1.0))) : rim;
       seen = max(inner.x, edge.x * 0.9);
     }
   }

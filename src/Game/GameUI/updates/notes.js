@@ -64,7 +64,7 @@ const NEW_UPDATES = [
       {
         title: "New strikes on the map, paratroopers and fireworks",
         items: [
-          "A beam from the sky burns into its target, a red laser slices across one from its launch site, and an electromagnetic pulse puts the lights out.",
+          "A beam from the sky burns into its target, a red laser slices across one, a colossal war robot fires lasers from its eyes, and a pulse puts the lights out.",
           "A prank bomb bursts into glitter and confetti, and a firework display lights up the sky over a city.",
           "Chemical, smoke, incendiary and white phosphorus strikes leave drifting clouds of green gas, grey smoke, red haze or white smoke.",
           "Paratroopers jump from transport aircraft over their target and drift down by parachute.",

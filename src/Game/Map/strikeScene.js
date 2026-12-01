@@ -32,6 +32,12 @@
 // one after another. One that is stopped blooms and scatters short of its
 // target, and cuts nothing.
 //
+// A TITAN STRIKE is a colossal war robot where it stands (its unit, or its
+// launch site): it looms up out of a shudder of dust, its core and eyes power
+// up, and from its two eyes it fires twin red lasers, as a laser strike's, at
+// its target, cutting two lines side by side; a volley for each it fires. Its
+// eyes flare while they burn. Then they dim, and it fades back into the map.
+//
 // PARATROOPERS fly in as a bombing run does, in transport aircraft; as each
 // comes over the drop zone a stick of soldiers jumps from it, their canopies
 // opening one after another behind it. They sway down, drifting with the wind,
@@ -96,7 +102,7 @@
 // Pure, and nothing here is left to chance twice: the same strike is the same
 // spectacle every time it is played.
 
-import { cloudOf, fliesAsAircraft, isBeam, isFireworks, isGravity, isLaser, isNuclear, isParatroopers, isPrank, isPulse, isSwarm } from "../../runtime/strikes.js";
+import { cloudOf, fliesAsAircraft, isBeam, isFireworks, isGravity, isLaser, isNuclear, isParatroopers, isPrank, isPulse, isSwarm, isTitan } from "../../runtime/strikes.js";
 import { mapKm, mapOffset } from "../../../server/mapDistance.js";
 import { currentMapMeasure } from "../../runtime/mapMeasure.js";
 
@@ -226,6 +232,10 @@ export const CLOUD = Object.freeze({
 });
 export const CLOUD_LASTS = CLOUD.grows + CLOUD.hangs + CLOUD.thins;
 export const PULSES_SHOWN_MOST = 4;
+// A titan strike: how tall the robot is drawn (px), how long it looms up and
+// powers up (s), how many volleys at most and how long between them, how long
+// it stands after its last and fades; its shape (see strikeCustomLayer.js).
+export const TITAN = Object.freeze({ px: 110, looms: 1.4, powers: 0.9, most: 3, volleyGap: 1.6, stands: 1.4, fades: 1.1, shape: 12 });
 // A laser strike: how many beams are drawn at most, how long it locks on,
 // charges, burns and how long its cut is seen cooling (s), how long after one
 // beam the next fires, how long a cut it makes (km, and at least px), and where
@@ -386,6 +396,7 @@ const COLOURS = {
   incendiaryHeart: [0.7, 0.1, 0.05],
   ember: [1, 0.62, 0.18],
   void: [0.01, 0.01, 0.025],
+  titan: [0.56, 0.08, 0.07],
   laser: [1, 0.1, 0.06],
   laserHaze: [0.85, 0.04, 0.03],
   laserCore: [1, 0.9, 0.86],
@@ -532,6 +543,7 @@ export const planStrike = (strike, { from, to, flat = false, kmPerPixel = 0 } = 
   if (isBeam(strike.weapon)) return planBeam(strike, { from, to, km, flat, kmPerPixel });
   if (isPulse(strike.weapon)) return planPulse(strike, { from, to, km, flat });
   if (isLaser(strike.weapon)) return planLaser(strike, { from, to, km, flat });
+  if (isTitan(strike.weapon)) return planTitan(strike, { from, to, km, flat });
   if (isFireworks(strike.weapon)) return planFireworks(strike, { to, km, flat, kmPerPixel });
   if (isSwarm(strike.weapon)) return planSwarm(strike, { from, to, km, flat });
   const aircraft = fliesAsAircraft(strike.weapon);
@@ -908,6 +920,52 @@ const planLaser = (strike, { from, to, km, flat }) => {
   };
 };
 
+// A titan strike laid out: a pair of beams (one from each eye) for each volley,
+// the stopped volleys last; each pair cuts the same way, side by side.
+const planTitan = (strike, { from, to, km, flat }) => {
+  const count = Math.max(1, Math.round(Number(strike.count) || 1));
+  const volleys = Math.min(TITAN.most, count);
+  const wanted = Math.max(0, Math.min(count, Math.round(Number(strike.down) || 0)));
+  const down = wanted >= count ? volleys : wanted === 0 ? 0 : clamp(Math.round((wanted * volleys) / count), 1, volleys - 1);
+  const way = bentWay(from, to, 0);
+  // (The beams lock on while it powers up, and burn once it has.)
+  const first = Math.max(0, TITAN.looms + TITAN.powers - LASER.locks - LASER.charges);
+  const units = [];
+  for (let volley = 0; volley < volleys; volley += 1) {
+    const cut = chance(strike.id, volley, "cut") * 180;
+    const stopped = volley >= volleys - down;
+    for (const eye of [-1, 1]) {
+      units.push({ index: units.length, volley, eye, start: first + volley * TITAN.volleyGap, flight: LASER.locks + LASER.charges, down: stopped ? LASER.stoppedAt : null, interceptor: null, way, height: () => 0, lands: to, cut });
+    }
+  }
+  const lastBurns = first + (volleys - 1) * TITAN.volleyGap + LASER.locks + LASER.charges + LASER.burns;
+  const hits = units.some((entry) => entry.down === null);
+  return {
+    id: strike.id,
+    weapon: strike.weapon,
+    nuclear: false,
+    aircraft: false,
+    beam: false,
+    pulse: false,
+    titan: true,
+    flat: flat === true,
+    from: [from[0], from[1]],
+    to: [to[0], to[1]],
+    km,
+    count,
+    shown: volleys,
+    down,
+    gapKm: 0,
+    units,
+    bomber: -1,
+    hits,
+    // (When its eyes go dark, and when it is gone.)
+    dims: lastBurns,
+    leaves: lastBurns + TITAN.stands + TITAN.fades,
+    lasts: Math.max(lastBurns + TITAN.stands + TITAN.fades, lastBurns + (hits ? LASER.cools : 1)),
+  };
+};
+
 // ---- what is seen of it at a moment --------------------------------------------------------
 
 // A ring on the ground round a place, as the points of a ribbon.
@@ -1271,6 +1329,18 @@ const fireworksItemsAt = (items, plan, seconds, scale) => {
 // What is seen of a laser strike (planLaser) `seconds` after it began.
 const laserItemsAt = (items, plan, seconds, scale) => {
   const cutLength = Math.max(LASER.cutKm, LASER.cutPx * scale);
+  for (const entry of plan.units) {
+    const since = seconds - entry.start;
+    if (since < 0) continue;
+    laserBeam(items, plan, entry, seconds, since, { source: plan.from, cutLength });
+  }
+  return items;
+};
+// One laser beam, `since` it began to lock on: fired from `source` at the
+// plan's target, cutting across it at the entry's angle (moved `aside` km
+// across it, so that two beams cut side by side). `charge` says whether light
+// gathers and blazes at the source (not where a source of its own shines).
+const laserBeam = (items, plan, entry, seconds, since, { source, cutLength, charge = true, aside = 0 }) => {
   const line = (a, b, width, colour, alpha, what) => items.ribbons.push({ points: straight(a, b), width, colour, from: alpha, to: alpha, what });
   // (A beam is drawn as a line of points between its two ends, so that it lies on the ground on a globe too.)
   const straight = (a, b) => {
@@ -1281,70 +1351,121 @@ const laserItemsAt = (items, plan, seconds, scale) => {
     }
     return points;
   };
+  const stopped = entry.down !== null;
+  const middle = aside ? placeFrom(plan.to, entry.cut + 90, aside) : plan.to;
+  const cutFrom = placeFrom(middle, entry.cut, cutLength / 2);
+  const cutTo = placeFrom(middle, entry.cut + 180, cutLength / 2);
+  const burning = since - LASER.locks - LASER.charges;
+  // Where the beam strikes now: drawn across the cut as it burns; one stopped, short of the target.
+  const along = clamp(burning / LASER.burns, 0, 1);
+  const spot = stopped ? entry.way(entry.down) : [cutFrom[0] + (unwrap(cutTo[0], cutFrom[0]) - cutFrom[0]) * along, cutFrom[1] + (cutTo[1] - cutFrom[1]) * along];
+  if (burning < 0) {
+    // Locking on: a faint aiming line that flickers, and a dot that settles on the target and tightens.
+    const flicker = Math.sin(since * 47) > -0.3 ? 1 : 0.35;
+    const on = Math.min(1, since / 0.25);
+    line(source, cutFrom, 1, COLOURS.laser, 0.35 * on * flicker, "aim");
+    const tight = since < LASER.locks ? 1 : 1 - (since - LASER.locks) / LASER.charges;
+    items.points.push({ at: [cutFrom[0], cutFrom[1], 3], size: 6 + 10 * tight, shape: 0, colour: COLOURS.laser, alpha: 0.9 * on, what: "aim" });
+    items.points.push({ at: [cutFrom[0], cutFrom[1], 3], size: 3, shape: 2, colour: COLOURS.laserCore, alpha: on, what: "aim" });
+    // Charging: red light gathering at the launch site.
+    if (charge && since > LASER.locks) {
+      const gathered = (since - LASER.locks) / LASER.charges;
+      items.points.push({ at: [source[0], source[1], 3], size: 10 + 26 * gathered, shape: 0, colour: COLOURS.laser, alpha: 0.4 + 0.6 * gathered, what: "charge" });
+      items.points.push({ at: [source[0], source[1], 3], size: 4 + 6 * gathered, shape: 2, colour: COLOURS.laserCore, alpha: gathered, what: "charge" });
+    }
+    return;
+  }
+  if (burning < LASER.burns) {
+    // Firing: haze, beam and core, trembling a little; the launch site ablaze with it.
+    const tremble = 0.85 + 0.15 * Math.sin(seconds * 61 + entry.index);
+    const on = Math.min(1, burning / 0.08) * (burning > LASER.burns - 0.12 ? (LASER.burns - burning) / 0.12 : 1);
+    line(source, spot, 16 * tremble, COLOURS.laserHaze, 0.22 * on, "laser");
+    line(source, spot, 5 * tremble, COLOURS.laser, 0.9 * on, "laser");
+    line(source, spot, 1.6, COLOURS.laserCore, on, "laser");
+    if (charge) {
+      items.points.push({ at: [source[0], source[1], 3], size: 26 * tremble, shape: 0, colour: COLOURS.laser, alpha: 0.8 * on, what: "laser" });
+      items.points.push({ at: [source[0], source[1], 3], size: 9, shape: 2, colour: COLOURS.laserCore, alpha: on, what: "laser" });
+    }
+    if (stopped) {
+      // Stopped: it blooms and scatters there, in a wash of red.
+      items.points.push({ at: [spot[0], spot[1], 3], size: 40 + 14 * Math.sin(seconds * 23), shape: 0, colour: COLOURS.laser, alpha: 0.7 * on, what: "scatter" });
+      items.points.push({ at: [spot[0], spot[1], 3], size: 60, shape: 3, colour: COLOURS.laserHaze, alpha: 0.4 * on * tremble, what: "scatter" });
+      return;
+    }
+    // The hot spot: blinding, with sparks and vapour thrown off it.
+    items.points.push({ at: [spot[0], spot[1], 3], size: 64 * tremble, shape: 0, colour: COLOURS.laser, alpha: 0.45 * on, what: "hotspot" });
+    items.points.push({ at: [spot[0], spot[1], 3], size: 36 * tremble, shape: 0, colour: COLOURS.molten, alpha: on, what: "hotspot" });
+    items.points.push({ at: [spot[0], spot[1], 3], size: 12, shape: 2, colour: COLOURS.laserCore, alpha: on, what: "hotspot" });
+    for (let spark = 0; spark < 8; spark += 1) {
+      const life = (burning * 3 + spark / 8) % 1;
+      const away = placeFrom(spot, chance(plan.id, entry.index * 100 + spark, "spark") * 360 + burning * 40, cutLength * 0.18 * life);
+      items.points.push({ at: [away[0], away[1], 3], size: 4, shape: 2, colour: life < 0.4 ? COLOURS.laserCore : COLOURS.molten, alpha: (1 - life) * on, what: "spark" });
+    }
+  }
+  if (stopped) return;
+  // The cut: as far as it has burned, bright behind the spot and cooling from orange through red to char.
+  const cooled = Math.max(0, burning - LASER.burns);
+  if (cooled > LASER.cools) return;
+  const reach = [cutFrom[0] + (unwrap(cutTo[0], cutFrom[0]) - cutFrom[0]) * along, cutFrom[1] + (cutTo[1] - cutFrom[1]) * along];
+  const heat = 1 - clamp(cooled / (LASER.cools * 0.6), 0, 1);
+  const fading = 1 - clamp((cooled - LASER.cools * 0.6) / (LASER.cools * 0.4), 0, 1);
+  line(cutFrom, reach, 6, COLOURS.char, 0.75 * fading, "cut");
+  if (heat > 0) {
+    line(cutFrom, reach, 7, COLOURS.laser, 0.35 * heat, "cut");
+    line(cutFrom, reach, 2.4, heat > 0.5 ? COLOURS.molten : COLOURS.laser, heat, "cut");
+  }
+
+};
+
+// What is seen of a titan strike (planTitan) `seconds` after it began.
+const titanItemsAt = (items, plan, seconds, scale) => {
+  const px = scale || 0.5;
+  const cutLength = Math.max(LASER.cutKm, LASER.cutPx * scale);
+  const feet = plan.from;
+  if (seconds < plan.leaves) {
+    const loomed = easeOut(clamp(seconds / TITAN.looms, 0, 1));
+    const fading = seconds < plan.leaves - TITAN.fades ? 1 : (plan.leaves - seconds) / TITAN.fades;
+    const shown = Math.min(1, seconds / 0.5) * fading;
+    const size = TITAN.px * (0.72 + 0.28 * loomed);
+    const half = (size / 2) * px;
+    // Standing on its feet: its middle is above them (north of them, as it is seen from the south).
+    const centre = placeFrom(feet, 0, half * 0.96);
+    const north = placeFrom(centre, 0, px);
+    // Its shadow, and the shudder of dust it looms up out of.
+    items.points.push({ at: [feet[0], feet[1], 1], size: size * 0.75, shape: 0, colour: COLOURS.shadow, alpha: 0.4 * shown, what: "titanShadow" });
+    if (seconds < TITAN.looms + 0.6) {
+      const shudder = clamp(seconds / (TITAN.looms + 0.6), 0, 1);
+      items.points.push({ at: [feet[0], feet[1], 1], size: size * (0.4 + 1.4 * shudder), shape: 3, colour: COLOURS.dust, alpha: 0.7 * (1 - shudder), what: "shudder" });
+      for (let puff = 0; puff < 10; puff += 1) {
+        const at = placeFrom(feet, puff * 36 + 10 * Math.sin(puff * 3), half * (0.35 + 0.9 * shudder));
+        items.points.push({ at: [at[0], at[1], 1], size: 12 + 18 * shudder, shape: 0, colour: COLOURS.dust, alpha: 0.5 * (1 - shudder), what: "shudder" });
+      }
+    }
+    items.points.push({ at: [centre[0], centre[1], 3], toward: [north[0], north[1], 3], size, shape: TITAN.shape, colour: COLOURS.titan, alpha: shown, what: "titan" });
+    // Its eyes and core: dim as it looms, powering up, flaring while its beams burn, dimming after.
+    const powered = clamp((seconds - TITAN.looms) / TITAN.powers, 0, 1);
+    const firing = plan.units.some((entry) => {
+      const burning = seconds - entry.start - LASER.locks - LASER.charges;
+      return burning >= 0 && burning < LASER.burns;
+    });
+    const dimmed = seconds > plan.dims ? Math.max(0.15, 1 - (seconds - plan.dims) / 0.8) : 1;
+    const glow = (0.25 + 0.75 * powered) * dimmed * (firing ? 1.3 + 0.15 * Math.sin(seconds * 40) : 1) * shown;
+    for (const eye of [-1, 1]) {
+      const at = placeFrom(placeFrom(centre, 0, half * 0.553), 90 * eye, half * 0.055);
+      items.points.push({ at: [at[0], at[1], 4], size: 8 + 14 * glow, shape: 0, colour: COLOURS.laser, alpha: Math.min(1, glow), what: "eye" });
+      items.points.push({ at: [at[0], at[1], 4], size: 2 + 2.5 * glow, shape: 2, colour: COLOURS.laserCore, alpha: Math.min(1, glow), what: "eye" });
+    }
+    const core = placeFrom(centre, 0, half * 0.2);
+    items.points.push({ at: [core[0], core[1], 4], size: 12 + 18 * glow, shape: 0, colour: COLOURS.laser, alpha: 0.8 * Math.min(1, glow), what: "core" });
+  }
+  // Its beams: from its eyes, twin cuts side by side.
+  const half = (TITAN.px / 2) * px;
+  const centre = placeFrom(feet, 0, half * 0.96);
   for (const entry of plan.units) {
     const since = seconds - entry.start;
     if (since < 0) continue;
-    const source = plan.from;
-    const stopped = entry.down !== null;
-    const cutFrom = placeFrom(plan.to, entry.cut, cutLength / 2);
-    const cutTo = placeFrom(plan.to, entry.cut + 180, cutLength / 2);
-    const burning = since - LASER.locks - LASER.charges;
-    // Where the beam strikes now: drawn across the cut as it burns; one stopped, short of the target.
-    const along = clamp(burning / LASER.burns, 0, 1);
-    const spot = stopped ? entry.way(entry.down) : [cutFrom[0] + (unwrap(cutTo[0], cutFrom[0]) - cutFrom[0]) * along, cutFrom[1] + (cutTo[1] - cutFrom[1]) * along];
-    if (burning < 0) {
-      // Locking on: a faint aiming line that flickers, and a dot that settles on the target and tightens.
-      const flicker = Math.sin(since * 47) > -0.3 ? 1 : 0.35;
-      const on = Math.min(1, since / 0.25);
-      line(source, cutFrom, 1, COLOURS.laser, 0.35 * on * flicker, "aim");
-      const tight = since < LASER.locks ? 1 : 1 - (since - LASER.locks) / LASER.charges;
-      items.points.push({ at: [cutFrom[0], cutFrom[1], 3], size: 6 + 10 * tight, shape: 0, colour: COLOURS.laser, alpha: 0.9 * on, what: "aim" });
-      items.points.push({ at: [cutFrom[0], cutFrom[1], 3], size: 3, shape: 2, colour: COLOURS.laserCore, alpha: on, what: "aim" });
-      // Charging: red light gathering at the launch site.
-      if (since > LASER.locks) {
-        const gathered = (since - LASER.locks) / LASER.charges;
-        items.points.push({ at: [source[0], source[1], 3], size: 10 + 26 * gathered, shape: 0, colour: COLOURS.laser, alpha: 0.4 + 0.6 * gathered, what: "charge" });
-        items.points.push({ at: [source[0], source[1], 3], size: 4 + 6 * gathered, shape: 2, colour: COLOURS.laserCore, alpha: gathered, what: "charge" });
-      }
-      continue;
-    }
-    if (burning < LASER.burns) {
-      // Firing: haze, beam and core, trembling a little; the launch site ablaze with it.
-      const tremble = 0.85 + 0.15 * Math.sin(seconds * 61 + entry.index);
-      const on = Math.min(1, burning / 0.08) * (burning > LASER.burns - 0.12 ? (LASER.burns - burning) / 0.12 : 1);
-      line(source, spot, 16 * tremble, COLOURS.laserHaze, 0.22 * on, "laser");
-      line(source, spot, 5 * tremble, COLOURS.laser, 0.9 * on, "laser");
-      line(source, spot, 1.6, COLOURS.laserCore, on, "laser");
-      items.points.push({ at: [source[0], source[1], 3], size: 26 * tremble, shape: 0, colour: COLOURS.laser, alpha: 0.8 * on, what: "laser" });
-      items.points.push({ at: [source[0], source[1], 3], size: 9, shape: 2, colour: COLOURS.laserCore, alpha: on, what: "laser" });
-      if (stopped) {
-        // Stopped: it blooms and scatters there, in a wash of red.
-        items.points.push({ at: [spot[0], spot[1], 3], size: 40 + 14 * Math.sin(seconds * 23), shape: 0, colour: COLOURS.laser, alpha: 0.7 * on, what: "scatter" });
-        items.points.push({ at: [spot[0], spot[1], 3], size: 60, shape: 3, colour: COLOURS.laserHaze, alpha: 0.4 * on * tremble, what: "scatter" });
-        continue;
-      }
-      // The hot spot: blinding, with sparks and vapour thrown off it.
-      items.points.push({ at: [spot[0], spot[1], 3], size: 64 * tremble, shape: 0, colour: COLOURS.laser, alpha: 0.45 * on, what: "hotspot" });
-      items.points.push({ at: [spot[0], spot[1], 3], size: 36 * tremble, shape: 0, colour: COLOURS.molten, alpha: on, what: "hotspot" });
-      items.points.push({ at: [spot[0], spot[1], 3], size: 12, shape: 2, colour: COLOURS.laserCore, alpha: on, what: "hotspot" });
-      for (let spark = 0; spark < 8; spark += 1) {
-        const life = (burning * 3 + spark / 8) % 1;
-        const away = placeFrom(spot, chance(plan.id, entry.index * 100 + spark, "spark") * 360 + burning * 40, cutLength * 0.18 * life);
-        items.points.push({ at: [away[0], away[1], 3], size: 4, shape: 2, colour: life < 0.4 ? COLOURS.laserCore : COLOURS.molten, alpha: (1 - life) * on, what: "spark" });
-      }
-    }
-    if (stopped) continue;
-    // The cut: as far as it has burned, bright behind the spot and cooling from orange through red to char.
-    const cooled = Math.max(0, burning - LASER.burns);
-    if (cooled > LASER.cools) continue;
-    const reach = [cutFrom[0] + (unwrap(cutTo[0], cutFrom[0]) - cutFrom[0]) * along, cutFrom[1] + (cutTo[1] - cutFrom[1]) * along];
-    const heat = 1 - clamp(cooled / (LASER.cools * 0.6), 0, 1);
-    const fading = 1 - clamp((cooled - LASER.cools * 0.6) / (LASER.cools * 0.4), 0, 1);
-    line(cutFrom, reach, 6, COLOURS.char, 0.75 * fading, "cut");
-    if (heat > 0) {
-      line(cutFrom, reach, 7, COLOURS.laser, 0.35 * heat, "cut");
-      line(cutFrom, reach, 2.4, heat > 0.5 ? COLOURS.molten : COLOURS.laser, heat, "cut");
-    }
+    const eye = placeFrom(placeFrom(centre, 0, half * 0.553), 90 * entry.eye, half * 0.055);
+    laserBeam(items, plan, entry, seconds, since, { source: eye, cutLength, charge: false, aside: entry.eye * cutLength * 0.1 });
   }
   return items;
 };
@@ -1584,6 +1705,7 @@ export const strikeItemsAt = (plan, seconds, { kmPerPixel = 0 } = {}) => {
   if (plan.beam) return beamItemsAt(items, plan, seconds, scale);
   if (plan.pulse) return pulseItemsAt(items, plan, seconds, scale);
   if (plan.laser) return laserItemsAt(items, plan, seconds, scale);
+  if (plan.titan) return titanItemsAt(items, plan, seconds, scale);
   if (plan.fireworks) return fireworksItemsAt(items, plan, seconds, scale);
   if (plan.swarm) return swarmItemsAt(items, plan, seconds, scale);
   // How large an aircraft is drawn: smaller where they have had to be drawn close together.
