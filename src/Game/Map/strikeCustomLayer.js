@@ -138,7 +138,7 @@ void main() {
 }`;
 // A point is a glow, an aircraft seen from above and turned the way it flies,
 // a flash, a ring, a delta-winged attack drone or a quadcopter drone, each
-// drone turned the way it flies. (An aircraft has a dark edge so that it is
+// drone turned the way it flies, or a drone's shadow. (An aircraft has a dark edge so that it is
 // seen on pale ground; a drone, dark itself, a pale one so that it is seen on dark.)
 const POINT_FRAGMENT = `#version 300 es
 precision mediump float;
@@ -153,24 +153,36 @@ float aircraft(vec2 q, float grow) {
   float tail = step(side, 0.36 + grow) * step(-0.9 - grow, q.x) * step(q.x, -0.62 + grow);
   return max(body, max(wing, tail));
 }
-// A delta-winged attack drone: a swept wing, a nose poking out ahead, fins at
-// its tips and a propeller across its tail.
-float deltaDrone(vec2 q, float grow) {
+// A delta-winged attack drone seen from above: a long body with a rounded
+// nose, a swept wing with cropped tips, upright fins at the tips, and the blur
+// of a pusher propeller across its tail. Returns how much of it is there
+// (under 1 for the blur) and how light that part is.
+vec2 deltaDrone(vec2 q, float grow) {
   float side = abs(q.y);
-  float wing = step(-0.5 - grow, q.x) * step(q.x, 0.52 - 1.08 * side + grow) * step(side, 0.95 + grow);
-  float nose = step(side, 0.1 + grow) * step(-0.62 - grow, q.x) * step(q.x, 0.9 + grow);
-  float fins = step(0.76 - grow, side) * step(side, 0.95 + grow) * step(-0.62 - grow, q.x) * step(q.x, -0.3 + grow);
-  float prop = step(abs(q.x + 0.74), 0.05 + grow) * step(side, 0.34 + grow);
-  return max(max(wing, nose), max(fins, prop));
+  float taper = clamp((0.66 - q.x) / 0.16, 0.0, 1.0);
+  float body = step(side, 0.075 * sqrt(taper) + grow) * step(-0.62 - grow, q.x) * step(q.x, 0.66 + grow);
+  float wing = step(-0.55 - grow, q.x) * step(q.x, 0.45 - 1.25 * max(side - 0.08, 0.0) + grow) * step(side, 0.74 + grow);
+  float fins = step(0.67 - grow, side) * step(side, 0.75 + grow) * step(-0.62 - grow, q.x) * step(q.x, -0.28 + grow);
+  float prop = step(abs(q.x + 0.68), 0.03 + grow) * step(side, 0.26 + grow);
+  float there = max(max(body, wing), max(fins, prop * 0.55));
+  float light = fins > 0.5 ? 1.6 : body > 0.5 ? 1.3 : prop > 0.5 ? 2.2 : 0.85;
+  return vec2(there, light);
 }
-// A quadcopter: a small body, an X of arms, and a blur of rotor at each end.
-float quadDrone(vec2 q, float grow) {
-  float body = step(abs(q.x), 0.2 + grow) * step(abs(q.y), 0.2 + grow);
-  float reach = step(length(q), 0.62 + grow);
-  float arms = reach * max(step(abs(q.x - q.y), 0.12 + grow), step(abs(q.x + q.y), 0.12 + grow));
-  vec2 corner = abs(q) - vec2(0.5);
-  float rotor = step(length(corner), 0.3 + grow) * (0.55 + 0.45 * step(0.22, length(corner)));
-  return max(max(body, arms), rotor);
+// A quadcopter seen from above: a body with a camera at its front, an X of
+// arms, and at each end the pale blur of a spinning rotor round a hub.
+vec2 quadDrone(vec2 q, float grow) {
+  float body = step(abs(q.x), 0.24 + grow) * step(abs(q.y), 0.15 + grow);
+  float camera = step(0.2 - grow, q.x) * step(q.x, 0.33 + grow) * step(abs(q.y), 0.07 + grow);
+  float reach = step(length(q), 0.6 + grow);
+  float arms = reach * max(step(abs(q.x - q.y), 0.07 + grow), step(abs(q.x + q.y), 0.07 + grow));
+  float spin = length(abs(q) - vec2(0.42));
+  float rotor = step(spin, 0.27 + grow);
+  float rim = step(0.21, spin) * rotor;
+  float hub = step(spin, 0.07 + grow);
+  float solid = max(max(body, camera), max(arms, hub));
+  float there = max(solid, rotor * (0.32 + 0.4 * rim));
+  float light = camera > 0.5 ? 2.0 : solid > 0.5 ? 1.15 : 2.6;
+  return vec2(there, light);
 }
 void main() {
   vec2 p = gl_PointCoord * 2.0 - 1.0;
@@ -191,12 +203,18 @@ void main() {
   } else if (v_shape < 3.5) {
     seen = smoothstep(0.6, 0.78, far) * smoothstep(1.0, 0.86, far);
   } else {
+    // A drone (4, 5), or its shadow on the ground (6, 7): the shadow has no edge and no shading.
     vec2 q = vec2(dot(p, v_way), dot(p, vec2(-v_way.y, v_way.x)));
-    bool delta = v_shape < 4.5;
-    float inner = delta ? deltaDrone(q, 0.0) : quadDrone(q, 0.0);
-    seen = delta ? deltaDrone(q, 0.09) : quadDrone(q, 0.09);
-    tint = mix(vec3(0.86, 0.88, 0.9), tint, step(0.01, inner));
-    seen = max(seen, inner);
+    bool delta = v_shape < 4.5 || (v_shape > 5.5 && v_shape < 6.5);
+    bool shadow = v_shape > 5.5;
+    vec2 inner = delta ? deltaDrone(q, 0.0) : quadDrone(q, 0.0);
+    if (shadow) {
+      seen = inner.x;
+    } else {
+      vec2 edge = delta ? deltaDrone(q, 0.08) : quadDrone(q, 0.08);
+      tint = inner.x > 0.01 ? min(tint * inner.y, vec3(1.0)) : vec3(0.86, 0.88, 0.9);
+      seen = max(inner.x, edge.x * 0.9);
+    }
   }
   float alpha = seen * v_colour.a;
   if (alpha < 0.004) discard;
