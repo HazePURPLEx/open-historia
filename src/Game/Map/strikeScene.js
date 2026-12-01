@@ -29,7 +29,12 @@
 // flung out, ripples rolling on through space, and a black scar left with a
 // crackling rim.
 //
-// A DRONE SWARM streams out in a trickle, weaving and braiding as it comes,
+// A DRONE STRIKE is one attack drone (a delta wing with a propeller at its
+// tail) droning in on its target under a small red mark and diving onto it;
+// or, of more than one, a wave of them in a loose line, one hitting after
+// another.
+//
+// A DRONE SWARM streams out in a trickle of quadcopters, weaving and braiding as it comes,
 // red lights blinking. At its target it splits into two rings that circle
 // against each other under a turning red target mark, then the drones peel off
 // one by one and dive on it, each hit a small blast: a ripple of them. Those
@@ -225,6 +230,13 @@ export const GRAVITY_LASTS = GRAVITY_SNAP + Math.max(GRAVITY.scarFor, GRAVITY.ri
 // weave and bow aside (km, share of the way); the rings they circle in (km,
 // and at least px), how fast (degrees a second), how long each circles (s,
 // least and most), how long its dive takes and its blast is seen (s).
+// The shapes a drone is drawn with (see strikeCustomLayer.js), and how large
+// (px): one alone, one of a wave, one of a swarm.
+export const DRONE_SHAPE = Object.freeze({ delta: 4, quad: 5 });
+export const DRONE_PX = Object.freeze({ single: 17, wave: 13, swarm: 10 });
+// A drone strike of more than one: the most drawn, how long after each other
+// they set off (s), and how far apart their lanes are (km, and at least px).
+export const DRONE_WAVE = Object.freeze({ most: 12, gap: 0.42, laneKm: 3, lanePx: 9, dive: 0.16 });
 export const SWARM = Object.freeze({
   least: 12,
   most: 40,
@@ -653,7 +665,9 @@ const planPulse = (strike, { from, to, km, flat }) => {
 // `down`, for one shot down, the share of its way where it is.
 const planSwarm = (strike, { from, to, km, flat }) => {
   const count = Math.max(1, Math.round(Number(strike.count) || 1));
-  const shown = count < SWARM.least ? SWARM.one : Math.min(SWARM.most, count);
+  // Its form: a swarm, one drone alone, or a wave of them.
+  const form = strike.weapon === "drone swarm" ? "swarm" : count === 1 ? "single" : "wave";
+  const shown = form === "swarm" ? (count < SWARM.least ? SWARM.one : Math.min(SWARM.most, count)) : Math.min(DRONE_WAVE.most, count);
   const wanted = Math.max(0, Math.min(count, Math.round(Number(strike.down) || 0)));
   const down = wanted >= count ? shown : wanted === 0 ? 0 : clamp(Math.round((wanted * shown) / count), 1, shown - 1);
   const lost = fallen(shown, down);
@@ -667,8 +681,9 @@ const planSwarm = (strike, { from, to, km, flat }) => {
     const shot = lost.has(index);
     units.push({
       index,
-      start: SWARM.launch * chance(strike.id, index, "start"),
-      flight: flight * (0.92 + 0.16 * chance(strike.id, index, "pace")),
+      start: form === "swarm" ? SWARM.launch * chance(strike.id, index, "start") : Math.max(0, index + 0.2 * (chance(strike.id, index, "start") - 0.5)) * DRONE_WAVE.gap,
+      // (A swarm's drones each keep a pace of their own; a wave's keep one pace, so that they hit in turn.)
+      flight: flight * (form === "swarm" ? 0.92 + 0.16 * chance(strike.id, index, "pace") : 1),
       down: shot ? 0.72 + 0.22 * chance(strike.id, index, "shot") : null,
       interceptor: null,
       way,
@@ -677,12 +692,12 @@ const planSwarm = (strike, { from, to, km, flat }) => {
       // Where on its ring it comes in, which ring, how long it circles, how it weaves.
       ring: chance(strike.id, index, "ring") * 360,
       turning: index % 2 === 0 ? 1 : -1,
-      circle: SWARM.circles[0] + (SWARM.circles[1] - SWARM.circles[0]) * chance(strike.id, index, "circle"),
+      circle: form === "swarm" ? SWARM.circles[0] + (SWARM.circles[1] - SWARM.circles[0]) * chance(strike.id, index, "circle") : 0,
       weave: [0.8 + 1.4 * chance(strike.id, index, "weaveBeat"), chance(strike.id, index, "weavePhase") * Math.PI * 2],
       blink: chance(strike.id, index, "blink"),
     });
   }
-  const ended = (entry) => entry.start + entry.flight * (entry.down ?? 1) + (entry.down === null ? entry.circle + SWARM.dives + SWARM.blast : 1.2);
+  const ended = (entry) => entry.start + entry.flight * (entry.down ?? 1) + (entry.down === null ? (form === "swarm" ? entry.circle + SWARM.dives : 0) + SWARM.blast : 1.2);
   const through = units.filter((entry) => entry.down === null);
   return {
     id: strike.id,
@@ -692,6 +707,7 @@ const planSwarm = (strike, { from, to, km, flat }) => {
     beam: false,
     pulse: false,
     swarm: true,
+    form,
     flat: flat === true,
     from: [from[0], from[1]],
     to: [to[0], to[1]],
@@ -969,8 +985,26 @@ const swarmItemsAt = (items, plan, seconds, scale) => {
   };
   // Where a drone is, `since` after it set off: weaving along its way, gathering onto its ring as it comes in,
   // circling, then diving. Returns [lng, lat, height], or null once it has hit.
+  const direct = plan.form !== "swarm";
+  // Where one of a single strike or a wave hits: near the target, spread along its line.
+  const lane = Math.max(DRONE_WAVE.laneKm, DRONE_WAVE.lanePx * scale);
+  const hitOf = (entry) => placeFrom(plan.to, chance(plan.id, entry.index, "hitBearing") * 360, plan.form === "single" ? 0 : lane * Math.sqrt(chance(plan.id, entry.index, "hitAway")));
+  const hitAt = (entry) => entry.flight + (direct ? 0 : entry.circle + SWARM.dives);
   const where = (entry, since) => {
     const share = since / entry.flight;
+    if (direct) {
+      if (share > 1) return null;
+      // Droning in on its own lane, weaving a little, then over its target it tips over and dives.
+      const along = entry.way(share);
+      const ahead = entry.way(Math.min(1.02, share + 0.02));
+      const side = bearingOf(along, ahead) + 90;
+      const open = Math.sin(share * Math.PI) ** 0.6;
+      const offset = plan.form === "single" ? 0 : (entry.index - (plan.units.length - 1) / 2) * lane;
+      const weaving = placeFrom(along, side, open * (offset + 0.4 * SWARM.weaveKm * Math.sin(since * entry.weave[0] * 1.6 + entry.weave[1])));
+      const at = mix(weaving, hitOf(entry), easeOut(clamp((share - 0.8) / 0.2, 0, 1)));
+      const diving = clamp((share - (1 - DRONE_WAVE.dive)) / DRONE_WAVE.dive, 0, 1);
+      return [at[0], at[1], high * (1 - diving * diving)];
+    }
     if (share <= 1) {
       const along = entry.way(share);
       const ahead = entry.way(Math.min(1.02, share + 0.02));
@@ -999,16 +1033,18 @@ const swarmItemsAt = (items, plan, seconds, scale) => {
     const at = mix(from, hit, easeOut(diving));
     return [at[0], at[1], high * (1 - fall)];
   };
+  // Is it diving, `since` after it set off?
+  const divingAt = (entry, since) => (direct ? since > entry.flight * (1 - DRONE_WAVE.dive) : since > entry.flight + entry.circle);
   // The target mark: a red ring that turns over the target while any are circling it, in six arcs.
   const arriving = plan.units.filter((entry) => entry.down === null);
   if (arriving.length > 0) {
-    const first = Math.min(...arriving.map((entry) => entry.start + entry.flight * 0.85));
-    const last = Math.max(...arriving.map((entry) => entry.start + entry.flight + entry.circle + SWARM.dives));
+    const first = Math.min(...arriving.map((entry) => entry.start + entry.flight * (direct ? 0.55 : 0.85)));
+    const last = Math.max(...arriving.map((entry) => entry.start + hitAt(entry)));
     if (seconds > first && seconds < last + 0.5) {
       const shown = Math.min(1, (seconds - first) / 0.5) * (seconds > last ? 1 - (seconds - last) / 0.5 : 1);
       const beat = 0.75 + 0.25 * Math.sin(seconds * 6);
-      const spin = seconds * 40;
-      const mark = ring * 1.4;
+      const spin = seconds * (direct ? 90 : 40);
+      const mark = direct ? Math.max(lane * (plan.form === "single" ? 2.2 : 1.8), 6 * scale) : ring * 1.4;
       for (let arc = 0; arc < 6; arc += 1) {
         const points = [];
         for (let step = 0; step <= 8; step += 1) {
@@ -1042,12 +1078,12 @@ const swarmItemsAt = (items, plan, seconds, scale) => {
     }
     const at = where(entry, since);
     if (!at) {
-      // It has hit: a small blast where it dived.
-      const hit = where(entry, entry.flight + entry.circle + SWARM.dives - 1e-6);
-      burst(items, [hit[0], hit[1]], since - entry.flight - entry.circle - SWARM.dives, scale, 0.75);
+      // It has hit: a blast where it dived (larger for one alone).
+      const hit = where(entry, hitAt(entry) - 1e-6);
+      burst(items, [hit[0], hit[1]], since - hitAt(entry), scale, plan.form === "single" ? 1.4 : plan.form === "wave" ? 1 : 0.75);
       continue;
     }
-    const diving = since > entry.flight + entry.circle;
+    const diving = divingAt(entry, since);
     // A short trail behind it, hot as it dives.
     const trail = [];
     for (let step = 6; step >= 0; step -= 1) {
@@ -1056,9 +1092,15 @@ const swarmItemsAt = (items, plan, seconds, scale) => {
     }
     if (trail.length > 1) items.ribbons.push({ points: trail, width: diving ? 3 : 1.6, colour: diving ? COLOURS.fire : COLOURS.droneTrail, from: 0, to: diving ? 0.9 : 0.45, what: "drone" });
     const toward = where(entry, since + 0.04) ?? at;
-    items.points.push({ at, toward: [unwrap(toward[0], at[0]), toward[1], toward[2]], size: diving ? 8 : 7, shape: 1, colour: COLOURS.drone, alpha: 0.95, what: "drone" });
+    const size = DRONE_PX[plan.form];
+    // (A drone's red light blinks at its tail, behind it.)
+    const tail = (() => {
+      const back = placeFrom(at, bearingOf(toward, at), size * 0.35 * (scale || 0.5));
+      return [back[0], back[1], at[2]];
+    })();
     const blinking = diving || Math.sin((seconds * 5 + entry.blink) * Math.PI * 2) > -0.2;
-    if (blinking) items.points.push({ at, size: diving ? 9 : 6, shape: 0, colour: diving ? COLOURS.fire : COLOURS.droneLight, alpha: 0.95, what: "droneLight" });
+    if (blinking) items.points.push({ at: diving ? at : tail, size: diving ? size * 1.1 : size * 0.6, shape: 0, colour: diving ? COLOURS.fire : COLOURS.droneLight, alpha: 0.95, what: "droneLight" });
+    items.points.push({ at, toward: [unwrap(toward[0], at[0]), toward[1], toward[2]], size: diving ? size * 1.1 : size, shape: plan.form === "swarm" ? DRONE_SHAPE.quad : DRONE_SHAPE.delta, colour: COLOURS.drone, alpha: 0.95, what: "drone" });
   }
   return items;
 };
