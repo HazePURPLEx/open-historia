@@ -68,7 +68,7 @@ const NEW_UPDATES = [
           "An electromagnetic pulse flashes over its target, rings of charge race out, and the lights go out until the power comes back.",
           "Chemical, smoke and incendiary missiles leave a drifting cloud where they land: green gas, grey smoke or a burning red haze.",
           "White phosphorus bursts above its target and rains burning streamers down before its white smoke rolls in.",
-          "A drone swarm weaves in, circles its target under a turning red mark and dives on it one drone at a time. Those shot down burst in the air.",
+          "Attack drones come alone, in a wave hitting one after another, or as a swarm of quadcopters circling their target before they dive on it. Those shot down burst in the air.",
           "A gravity bomb caves its target in, dragging the lights round it into a black core, then snaps back in a vast shock wave that leaves a black scar.",
         ],
       },

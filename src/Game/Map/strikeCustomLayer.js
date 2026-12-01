@@ -137,7 +137,9 @@ void main() {
   gl_PointSize = a_size * u_ratio;
 }`;
 // A point is a glow, an aircraft seen from above and turned the way it flies,
-// a flash, or a ring. (An aircraft has a dark edge so that it is seen on pale ground.)
+// a flash, a ring, a delta-winged attack drone or a quadcopter drone, each
+// drone turned the way it flies. (An aircraft has a dark edge so that it is
+// seen on pale ground; a drone, dark itself, a pale one so that it is seen on dark.)
 const POINT_FRAGMENT = `#version 300 es
 precision mediump float;
 in vec4 v_colour;
@@ -150,6 +152,25 @@ float aircraft(vec2 q, float grow) {
   float wing = step(side, 0.9 + grow) * step(q.x, 0.26 - 0.55 * side + grow) * step(-0.06 - 0.36 * side - grow, q.x);
   float tail = step(side, 0.36 + grow) * step(-0.9 - grow, q.x) * step(q.x, -0.62 + grow);
   return max(body, max(wing, tail));
+}
+// A delta-winged attack drone: a swept wing, a nose poking out ahead, fins at
+// its tips and a propeller across its tail.
+float deltaDrone(vec2 q, float grow) {
+  float side = abs(q.y);
+  float wing = step(-0.5 - grow, q.x) * step(q.x, 0.52 - 1.08 * side + grow) * step(side, 0.95 + grow);
+  float nose = step(side, 0.1 + grow) * step(-0.62 - grow, q.x) * step(q.x, 0.9 + grow);
+  float fins = step(0.76 - grow, side) * step(side, 0.95 + grow) * step(-0.62 - grow, q.x) * step(q.x, -0.3 + grow);
+  float prop = step(abs(q.x + 0.74), 0.05 + grow) * step(side, 0.34 + grow);
+  return max(max(wing, nose), max(fins, prop));
+}
+// A quadcopter: a small body, an X of arms, and a blur of rotor at each end.
+float quadDrone(vec2 q, float grow) {
+  float body = step(abs(q.x), 0.2 + grow) * step(abs(q.y), 0.2 + grow);
+  float reach = step(length(q), 0.62 + grow);
+  float arms = reach * max(step(abs(q.x - q.y), 0.12 + grow), step(abs(q.x + q.y), 0.12 + grow));
+  vec2 corner = abs(q) - vec2(0.5);
+  float rotor = step(length(corner), 0.3 + grow) * (0.55 + 0.45 * step(0.22, length(corner)));
+  return max(max(body, arms), rotor);
 }
 void main() {
   vec2 p = gl_PointCoord * 2.0 - 1.0;
@@ -167,8 +188,15 @@ void main() {
     tint = mix(vec3(0.03, 0.05, 0.08), tint, inner);
   } else if (v_shape < 2.5) {
     seen = smoothstep(1.0, 0.22, far);
-  } else {
+  } else if (v_shape < 3.5) {
     seen = smoothstep(0.6, 0.78, far) * smoothstep(1.0, 0.86, far);
+  } else {
+    vec2 q = vec2(dot(p, v_way), dot(p, vec2(-v_way.y, v_way.x)));
+    bool delta = v_shape < 4.5;
+    float inner = delta ? deltaDrone(q, 0.0) : quadDrone(q, 0.0);
+    seen = delta ? deltaDrone(q, 0.09) : quadDrone(q, 0.09);
+    tint = mix(vec3(0.86, 0.88, 0.9), tint, step(0.01, inner));
+    seen = max(seen, inner);
   }
   float alpha = seen * v_colour.a;
   if (alpha < 0.004) discard;

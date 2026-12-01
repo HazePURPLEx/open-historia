@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { MAP_LAYER_ORDER } from "./mapLayerOrder.js";
 import { STRIKE_LAYER_ID, WORLD_COPIES_MOST, buildStrikeVertices, worldCopies } from "./strikeCustomLayer.js";
 import { findPlaceEntry, strikeEnds } from "./strikePlaces.js";
-import { AIRCRAFT_HEIGHT_KM, AIRCRAFT_SHOWN_MOST, APOGEE_SHARE, BEAM, BEAMS_SHOWN_MOST, INTERCEPTOR_HEAD_PX, MISSILES_SHOWN_MOST, CLOUD, CLOUD_LASTS, GRAVITY, GRAVITY_LASTS, GRAVITY_SNAP, PULSE, SWARM, PULSES_SHOWN_MOST, placeFrom, planStrike, rangeKm, ringOf, strikeItemsAt, strikeLasts } from "./strikeScene.js";
+import { AIRCRAFT_HEIGHT_KM, AIRCRAFT_SHOWN_MOST, APOGEE_SHARE, BEAM, BEAMS_SHOWN_MOST, INTERCEPTOR_HEAD_PX, MISSILES_SHOWN_MOST, CLOUD, CLOUD_LASTS, DRONE_PX, DRONE_SHAPE, DRONE_WAVE, GRAVITY, GRAVITY_LASTS, GRAVITY_SNAP, PULSE, SWARM, PULSES_SHOWN_MOST, placeFrom, planStrike, rangeKm, ringOf, strikeItemsAt, strikeLasts } from "./strikeScene.js";
 import { forgetStrikeRequests, getStrikeRequest, replayStrikes, showStrikesOfEvent, subscribeStrikeRequests } from "./strikeStore.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -730,4 +730,33 @@ test("a gravity bomb flies in high, caves its target in, holds it as a black cor
   const stopped = plan({ weapon: "gravity bomb", count: 1, down: 1 }, { from: MOSCOW, to: KYIV });
   assert.equal(stopped.hits, false);
   for (let seconds = 0; seconds <= stopped.lasts; seconds += 0.25) assert.ok(strikeItemsAt(stopped, seconds).points.every((point) => point.what !== "torn"));
+});
+
+test("a drone strike is one delta-winged drone diving onto its target, or a wave of them hitting one after another; a swarm is of quadcopters", () => {
+  const drones = (items) => items.points.filter((point) => point.what === "drone");
+  const one = plan({ weapon: "drone strike", count: 1 }, { from: MOSCOW, to: KYIV });
+  assert.deepEqual([one.form, one.shown, one.hits], ["single", 1, true]);
+  const flying = drones(strikeItemsAt(one, one.units[0].flight * 0.5));
+  assert.deepEqual(flying.map((point) => [point.shape, point.size]), [[DRONE_SHAPE.delta, DRONE_PX.single]]);
+  // Turned the way it flies, toward its target.
+  assert.ok(rangeKm(flying[0].toward, KYIV) < rangeKm(flying[0].at, KYIV));
+  // It flies in high and is diving at the last, onto the target itself.
+  assert.ok(one.units[0].height(0.5) > 0 || one.flat);
+  const end = one.units[0].start + one.units[0].flight;
+  assert.equal(drones(strikeItemsAt(one, end + 0.05)).length, 0);
+  assert.ok(strikeItemsAt(one, end + 0.2).points.length > 0, "it blasts where it hits");
+  // A wave: as many as told up to the most, setting off one after another, hitting one after another.
+  const wave = plan({ weapon: "drone strike", count: 6 }, { from: MOSCOW, to: KYIV });
+  assert.deepEqual([wave.form, wave.shown], ["wave", 6]);
+  const hits = wave.units.map((entry) => entry.start + entry.flight);
+  assert.ok(hits.every((hit, index) => index === 0 || hit - hits[index - 1] > DRONE_WAVE.gap * 0.75), "in turn");
+  assert.ok(drones(strikeItemsAt(wave, hits[0] - 1.5)).every((point) => point.shape === DRONE_SHAPE.delta && point.size === DRONE_PX.wave));
+  assert.equal(plan({ weapon: "drone strike", count: 500 }, { from: MOSCOW, to: KYIV }).shown, DRONE_WAVE.most);
+  // One shot down in a wave is met by tracer and never hits.
+  const defended = plan({ weapon: "drone strike", count: 6, down: 2 }, { from: MOSCOW, to: KYIV });
+  assert.equal(defended.units.filter((entry) => entry.down !== null).length, 2);
+  // A swarm is drawn as quadcopters.
+  const swarm = plan({ weapon: "drone swarm" }, { from: MOSCOW, to: KYIV });
+  assert.equal(swarm.form, "swarm");
+  assert.ok(drones(strikeItemsAt(swarm, 2)).every((point) => point.shape === DRONE_SHAPE.quad && point.size === DRONE_PX.swarm));
 });
