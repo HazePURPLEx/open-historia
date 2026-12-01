@@ -21,6 +21,17 @@
 // lifts. One that is stopped breaks on a shield that ripples, and the lights
 // stay on.
 //
+// A PRANK BOMB flies as a missile does, and where it lands it pops into a
+// great burst of glitter and confetti: pieces of every colour flung out and
+// fluttering down, twinkling as they turn, curling streamers, and a gold
+// shimmer that hangs a moment over the place.
+//
+// A FIREWORK DISPLAY is a show over a place: shells streak up from it one
+// after another and burst, round, in rings, or as drooping gold willows, their
+// stars falling and crackling out, the ground under them lit in their colour;
+// and at the last a finale, the rest of them bursting together. (On a flat
+// map, which has no up, up is drawn leaning north, as if seen from the south.)
+//
 // A GRAVITY BOMB comes in on a missile's high arc. Where it lands the place
 // caves in: the ground darkens, rings of light crush inward, the lights round
 // it are torn loose and spiral in, and a black core grows inside a blazing,
@@ -67,7 +78,7 @@
 // Pure, and nothing here is left to chance twice: the same strike is the same
 // spectacle every time it is played.
 
-import { cloudOf, fliesAsAircraft, isBeam, isGravity, isNuclear, isPulse, isSwarm } from "../../runtime/strikes.js";
+import { cloudOf, fliesAsAircraft, isBeam, isFireworks, isGravity, isNuclear, isPrank, isPulse, isSwarm } from "../../runtime/strikes.js";
 import { mapKm, mapOffset } from "../../../server/mapDistance.js";
 import { currentMapMeasure } from "../../runtime/mapMeasure.js";
 
@@ -197,6 +208,29 @@ export const CLOUD = Object.freeze({
 });
 export const CLOUD_LASTS = CLOUD.grows + CLOUD.hangs + CLOUD.thins;
 export const PULSES_SHOWN_MOST = 4;
+// A prank bomb's burst: how far it flings its confetti (km, and at least px),
+// how many pieces and streamers, and how long it is seen (s).
+export const PRANK = Object.freeze({ km: 26, px: 64, pieces: 90, streamers: 10, lasts: 6.5 });
+// A firework display: how many shells for one told as one show, the most, how
+// long between them and how long its finale holds back; how high they burst and
+// how wide (km, and at least px); how long a shell rises and its stars burn (s);
+// how many stars a shell has.
+export const FIREWORKS = Object.freeze({
+  one: 14,
+  most: 30,
+  gap: 0.55,
+  finale: 5,
+  highKm: 12,
+  highPx: 64,
+  wideKm: 10,
+  widePx: 40,
+  rises: 0.9,
+  burns: 2.2,
+  stars: 30,
+  lean: 0.75,
+});
+// The colours confetti and fireworks come in.
+const FESTIVE = Object.freeze([[1, 0.8, 0.28], [1, 0.26, 0.2], [1, 0.56, 0.16], [0.2, 0.92, 0.84], [0.42, 1, 0.36], [0.36, 0.62, 1], [1, 1, 0.94]]);
 // A gravity bomb: how far it pulls in from and how large its core and its scar
 // are (km, and at least px); how far its shock wave goes (km, px); how long it
 // collapses, holds, and how long its wave, its ripples and its scar are seen
@@ -454,6 +488,7 @@ export const planStrike = (strike, { from, to, flat = false, kmPerPixel = 0 } = 
   const km = Math.max(1, rangeKm(from, to));
   if (isBeam(strike.weapon)) return planBeam(strike, { from, to, km, flat, kmPerPixel });
   if (isPulse(strike.weapon)) return planPulse(strike, { from, to, km, flat });
+  if (isFireworks(strike.weapon)) return planFireworks(strike, { to, km, flat, kmPerPixel });
   if (isSwarm(strike.weapon)) return planSwarm(strike, { from, to, km, flat });
   const aircraft = fliesAsAircraft(strike.weapon);
   const nuclear = isNuclear(strike.weapon);
@@ -466,7 +501,7 @@ export const planStrike = (strike, { from, to, flat = false, kmPerPixel = 0 } = 
   const lost = fallen(shown, down);
   const seconds = aircraft ? AIRCRAFT_SECONDS : MISSILE_SECONDS;
   // (A cloud missile is a conventional missile with another warhead: it flies as one.)
-  const flown = cloudOf(strike.weapon) ? "missile strike" : isGravity(strike.weapon) ? "silo missile" : strike.weapon;
+  const flown = cloudOf(strike.weapon) || isPrank(strike.weapon) ? "missile strike" : isGravity(strike.weapon) ? "silo missile" : strike.weapon;
   const flight = clamp(seconds[0] + km / (aircraft ? 1300 : 2400), seconds[0], seconds[1]) * (flown === "missile strike" ? 0.82 : 1);
   // (A bombing run ordered with a strike radius scatters its bombs as wide as it was set: runtime/strikes.js spreadKm.)
   const spread = aircraft ? (nuclear ? 6 : Number(strike.spreadKm) > 0 ? Number(strike.spreadKm) : 24) : nuclear ? 16 : 9;
@@ -534,6 +569,7 @@ export const planStrike = (strike, { from, to, flat = false, kmPerPixel = 0 } = 
     aircraft,
     cloud: aircraft ? "" : cloudOf(strike.weapon),
     gravity: !aircraft && isGravity(strike.weapon),
+    prank: !aircraft && isPrank(strike.weapon),
     flat: flat === true,
     from: [from[0], from[1]],
     to: [to[0], to[1]],
@@ -546,7 +582,7 @@ export const planStrike = (strike, { from, to, flat = false, kmPerPixel = 0 } = 
     bomber,
     hits: through.length > 0,
     // (Long enough for the last blast to be seen out, and for what was shot down to have fallen.)
-    lasts: last + Math.max(through.length > 0 ? (nuclear ? NUCLEAR.glowFor : isGravity(strike.weapon) && !aircraft ? GRAVITY_LASTS : cloudOf(strike.weapon) && !aircraft ? CLOUD_LASTS + (cloudOf(strike.weapon) === "phosphorus" ? CLOUD.smokeAfter : 0) : 1.8) : 1.2, down > 0 ? AFTER_INTERCEPTION : 0),
+    lasts: last + Math.max(through.length > 0 ? (nuclear ? NUCLEAR.glowFor : isGravity(strike.weapon) && !aircraft ? GRAVITY_LASTS : isPrank(strike.weapon) && !aircraft ? PRANK.lasts : cloudOf(strike.weapon) && !aircraft ? CLOUD_LASTS + (cloudOf(strike.weapon) === "phosphorus" ? CLOUD.smokeAfter : 0) : 1.8) : 1.2, down > 0 ? AFTER_INTERCEPTION : 0),
   };
 };
 
@@ -722,6 +758,58 @@ const planSwarm = (strike, { from, to, km, flat }) => {
     bomber: -1,
     hits: through.length > 0,
     lasts: units.reduce((latest, entry) => Math.max(latest, ended(entry)), 0) + 0.2,
+  };
+};
+
+// A firework display laid out: its shells, each with when it goes up, where
+// over the place it bursts, its kind (round, ring or willow) and colours, and
+// whether it crackles as it dies. The last few are its finale, together.
+const planFireworks = (strike, { to, km, flat }) => {
+  const count = Math.max(1, Math.round(Number(strike.count) || 1));
+  const shown = count < 4 ? FIREWORKS.one : Math.min(FIREWORKS.most, count);
+  const finale = Math.min(FIREWORKS.finale, Math.floor(shown / 3));
+  const main = shown - finale;
+  const shells = [];
+  for (let index = 0; index < shown; index += 1) {
+    const pick = (what, list) => list[Math.floor(chance(strike.id, index, what) * list.length) % list.length];
+    const inFinale = index >= main;
+    const kind = pick("kind", ["round", "round", "ring", "willow"]);
+    shells.push({
+      index,
+      start: inFinale ? main * FIREWORKS.gap + 0.6 + (index - main) * 0.12 : index * FIREWORKS.gap * (0.75 + 0.5 * chance(strike.id, index, "gap")),
+      bearing: chance(strike.id, index, "where") * 360,
+      away: Math.sqrt(chance(strike.id, index, "away")),
+      high: 0.75 + 0.35 * chance(strike.id, index, "high"),
+      wide: (inFinale ? 1.25 : 0.8 + 0.4 * chance(strike.id, index, "wide")) * (kind === "willow" ? 1.15 : 1),
+      kind,
+      colour: kind === "willow" ? FESTIVE[0] : pick("colour", FESTIVE),
+      second: pick("second", FESTIVE),
+      crackles: chance(strike.id, index, "crackles") < 0.4,
+      turned: chance(strike.id, index, "turned") * 360,
+    });
+  }
+  const last = shells.reduce((latest, shell) => Math.max(latest, shell.start), 0);
+  return {
+    id: strike.id,
+    weapon: strike.weapon,
+    nuclear: false,
+    aircraft: false,
+    beam: false,
+    pulse: false,
+    fireworks: true,
+    flat: flat === true,
+    from: [to[0], to[1]],
+    to: [to[0], to[1]],
+    km,
+    count,
+    shown,
+    down: 0,
+    gapKm: 0,
+    shells,
+    units: shells.map((shell) => ({ index: shell.index, start: shell.start, flight: FIREWORKS.rises, down: null, interceptor: null, way: () => to, height: () => 0, lands: to })),
+    bomber: -1,
+    hits: true,
+    lasts: last + FIREWORKS.rises + FIREWORKS.burns * 1.6 + 0.3,
   };
 };
 
@@ -976,6 +1064,115 @@ const gravityBlast = (items, plan, entry, at, since, kmPerPixel) => {
   }
 };
 
+// A place `height` (km) up over a ground place: on a globe, raised; on a flat map, leant north.
+const upOver = (ground, height, flat, lean) => {
+  if (!flat) return [ground[0], ground[1], height];
+  const leant = placeFrom(ground, 0, height * lean);
+  return [leant[0], leant[1], 2];
+};
+// Where a prank bomb lands, `since` after: a pop, then its confetti.
+const prankBurst = (items, plan, entry, at, since, kmPerPixel) => {
+  if (since < 0 || since > PRANK.lasts) return;
+  const key = (index, what) => chance(plan.id, entry.index * 1000 + index, what);
+  const wide = Math.max(PRANK.km, PRANK.px * kmPerPixel);
+  const left = 1 - clamp((since - PRANK.lasts * 0.55) / (PRANK.lasts * 0.45), 0, 1);
+  // The pop: a bright puff, gold and white, and a ring of it.
+  if (since < 0.6) {
+    const gone = since / 0.6;
+    items.points.push({ at: [at[0], at[1], 2], size: 20 + 60 * easeOut(since / 0.2), shape: 2, colour: since < 0.12 ? COLOURS.flash : FESTIVE[0], alpha: 1 - gone, what: "prank" });
+    items.points.push({ at: [at[0], at[1], 2], size: 24 + 110 * easeOut(gone), shape: 3, colour: FESTIVE[0], alpha: 0.8 * (1 - gone), what: "prank" });
+  }
+  // A gold shimmer hanging over it, twinkling.
+  items.discs.push({ centre: at, km: wide * (0.4 + 0.6 * easeOut(since / 0.5)), colour: FESTIVE[0], alpha: 0.2 * left * (0.75 + 0.25 * Math.sin(since * 9)) });
+  // Confetti: flung out fast, slowing, fluttering down (drifting and swaying), each piece twinkling as it turns.
+  for (let piece = 0; piece < PRANK.pieces; piece += 1) {
+    const bearing = key(piece, "bearing") * 360;
+    const far = wide * (0.25 + 0.85 * Math.sqrt(key(piece, "far")));
+    const out = far * easeOut(clamp(since / 0.7, 0, 1));
+    const flutter = Math.sin(since * (3 + 3 * key(piece, "sway")) + piece) * wide * 0.05;
+    const settle = wide * 0.25 * clamp(since / PRANK.lasts, 0, 1) * (0.5 + key(piece, "fall"));
+    const where = placeFrom(placeFrom(placeFrom(at, bearing, out), 90, flutter), 180, settle);
+    const twinkle = 0.45 + 0.55 * Math.abs(Math.sin(since * (5 + 7 * key(piece, "turn")) + piece * 1.7));
+    items.points.push({ at: [where[0], where[1], 2], size: 6 + 5 * key(piece, "size"), shape: 2, colour: FESTIVE[Math.floor(key(piece, "colour") * FESTIVE.length) % FESTIVE.length], alpha: twinkle * left, what: "confetti" });
+  }
+  // Streamers: curling ribbons thrown out of it.
+  for (let streamer = 0; streamer < PRANK.streamers; streamer += 1) {
+    const bearing = key(streamer, "streamer") * 360;
+    const reach = wide * (0.5 + 0.5 * key(streamer, "streamerReach")) * easeOut(clamp(since / 0.9, 0, 1));
+    const curl = (key(streamer, "curl") < 0.5 ? -1 : 1) * (60 + 60 * key(streamer, "curlBy"));
+    const points = [];
+    for (let step = 0; step <= 14; step += 1) {
+      const share = step / 14;
+      const there = placeFrom(at, bearing + curl * share * share + 15 * Math.sin(since * 4 + share * 9 + streamer), reach * share);
+      points.push([there[0], there[1], 2]);
+    }
+    items.ribbons.push({ points, width: 3.2, colour: FESTIVE[streamer % FESTIVE.length], from: 0.3 * left, to: 0.95 * left, what: "streamer" });
+  }
+};
+// What is seen of a firework display (planFireworks) `seconds` after it began.
+const fireworksItemsAt = (items, plan, seconds, scale) => {
+  const high = Math.max(FIREWORKS.highKm, FIREWORKS.highPx * scale);
+  const wideOf = Math.max(FIREWORKS.wideKm, FIREWORKS.widePx * scale);
+  const spread = wideOf * 1.4;
+  // A soft dusk falls over the place for the show, so its colours shine.
+  const dusk = Math.min(1, seconds / 0.8) * (1 - clamp((seconds - plan.lasts + 1.2) / 1.2, 0, 1));
+  const middle = upOver(plan.to, high * 0.85, plan.flat, FIREWORKS.lean);
+  for (const [wide, thick] of [[3, 0.1], [2.4, 0.11], [1.8, 0.12], [1.25, 0.13]]) items.discs.push({ centre: [middle[0], middle[1]], km: spread * wide, colour: COLOURS.blackout, alpha: thick * dusk });
+  for (const shell of plan.shells) {
+    const since = seconds - shell.start;
+    if (since < 0) continue;
+    const ground = placeFrom(plan.to, shell.bearing, spread * shell.away);
+    const top = high * shell.high;
+    const burstAt = upOver(ground, top, plan.flat, FIREWORKS.lean);
+    // Going up: a spark with a trail, slowing as it climbs.
+    if (since < FIREWORKS.rises) {
+      const climbed = easeOut(since / FIREWORKS.rises);
+      const trail = [];
+      for (let step = 6; step >= 0; step -= 1) {
+        const back = easeOut(Math.max(0, since - step * 0.05) / FIREWORKS.rises);
+        trail.push(upOver(ground, top * back, plan.flat, FIREWORKS.lean));
+      }
+      items.ribbons.push({ points: trail, width: 2, colour: FESTIVE[0], from: 0, to: 0.85, what: "shell" });
+      items.points.push({ at: upOver(ground, top * climbed, plan.flat, FIREWORKS.lean), size: 6, shape: 2, colour: COLOURS.flash, alpha: 1, what: "shell" });
+      continue;
+    }
+    const burnt = since - FIREWORKS.rises;
+    const burns = FIREWORKS.burns * (shell.kind === "willow" ? 1.5 : 1);
+    if (burnt > burns + (shell.crackles ? 0.6 : 0)) continue;
+    const wide = wideOf * shell.wide;
+    // The burst: a flash, the ground under it lit in its colour.
+    if (burnt < 0.35) items.points.push({ at: burstAt, size: 18 + 40 * easeOut(burnt / 0.12), shape: 2, colour: COLOURS.flash, alpha: 1 - burnt / 0.35, what: "burst" });
+    if (burnt < 1.2) items.discs.push({ centre: ground, km: wide * 1.6, colour: shell.colour, alpha: 0.18 * (1 - burnt / 1.2) });
+    // Its stars: flung out, slowing, falling, fading; a willow's droop long and gold, trailing.
+    const fade = 1 - clamp((burnt - burns * 0.55) / (burns * 0.45), 0, 1);
+    for (let star = 0; star < FIREWORKS.stars; star += 1) {
+      const bearing = shell.turned + (star * 360) / FIREWORKS.stars + (shell.kind === "ring" ? 0 : 8 * Math.sin(star * 7.3));
+      const reach = wide * (shell.kind === "ring" ? 1 : 0.7 + 0.3 * Math.abs(Math.sin(star * 3.7 + shell.index)));
+      const at = (moment) => {
+        const out = reach * easeOut(clamp(moment / 0.55, 0, 1));
+        const sag = (shell.kind === "willow" ? 0.75 : 0.35) * top * clamp(moment / burns, 0, 1) ** 2;
+        const there = placeFrom(ground, bearing, out);
+        return upOver(there, top - sag, plan.flat, FIREWORKS.lean);
+      };
+      const colour = star % 3 === 0 ? shell.second : shell.colour;
+      if (fade > 0) {
+        const trail = [];
+        const back = shell.kind === "willow" ? 0.09 : 0.04;
+        for (let step = 5; step >= 0; step -= 1) trail.push(at(Math.max(0, burnt - step * back)));
+        items.ribbons.push({ points: trail, width: shell.kind === "willow" ? 2.6 : 2.2, colour, from: 0, to: 0.85 * fade, what: "star" });
+        items.points.push({ at: at(burnt), size: 7, shape: 2, colour, alpha: fade, what: "star" });
+      }
+      // A crackling one dies in glitter: white sparks winking where its stars were.
+      if (shell.crackles && burnt > burns * 0.7 && star % 2 === 0) {
+        const wink = Math.sin(burnt * 40 + star * 2.3) > 0.2 ? 1 : 0;
+        const left = 1 - clamp((burnt - burns * 0.7) / (burns * 0.3 + 0.6), 0, 1);
+        if (wink && left > 0) items.points.push({ at: at(burnt), size: 4, shape: 2, colour: COLOURS.flash, alpha: left, what: "crackle" });
+      }
+    }
+  }
+  return items;
+};
+
 // What is seen of a drone swarm (planSwarm) `seconds` after it set off.
 const swarmItemsAt = (items, plan, seconds, scale) => {
   const ring = Math.max(SWARM.ringKm, SWARM.ringPx * scale);
@@ -1210,6 +1407,7 @@ export const strikeItemsAt = (plan, seconds, { kmPerPixel = 0 } = {}) => {
   const scale = Number.isFinite(kmPerPixel) && kmPerPixel > 0 ? kmPerPixel : 0;
   if (plan.beam) return beamItemsAt(items, plan, seconds, scale);
   if (plan.pulse) return pulseItemsAt(items, plan, seconds, scale);
+  if (plan.fireworks) return fireworksItemsAt(items, plan, seconds, scale);
   if (plan.swarm) return swarmItemsAt(items, plan, seconds, scale);
   // How large an aircraft is drawn: smaller where they have had to be drawn close together.
   const planeSize = scale > 0 ? clamp((plan.gapKm / scale) * 0.85, AIRCRAFT_PX[0], AIRCRAFT_PX[1]) : AIRCRAFT_PX[1];
@@ -1275,6 +1473,7 @@ export const strikeItemsAt = (plan, seconds, { kmPerPixel = 0 } = {}) => {
       const ended = entry.way(1);
       if (plan.nuclear) nuclearBlast(items, ended, landed, scale);
       else if (plan.gravity) gravityBlast(items, plan, entry, ended, landed, scale);
+      else if (plan.prank) prankBurst(items, plan, entry, ended, landed, scale);
       else if (plan.cloud) cloudOver(items, plan, entry, ended, landed, scale);
       else burst(items, ended, landed, scale, 1.25);
       continue;

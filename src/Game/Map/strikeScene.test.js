@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { MAP_LAYER_ORDER } from "./mapLayerOrder.js";
 import { STRIKE_LAYER_ID, WORLD_COPIES_MOST, buildStrikeVertices, worldCopies } from "./strikeCustomLayer.js";
 import { findPlaceEntry, strikeEnds } from "./strikePlaces.js";
-import { AIRCRAFT_HEIGHT_KM, AIRCRAFT_SHOWN_MOST, APOGEE_SHARE, BEAM, BEAMS_SHOWN_MOST, INTERCEPTOR_HEAD_PX, MISSILES_SHOWN_MOST, CLOUD, CLOUD_LASTS, DRONE_PX, DRONE_SHAPE, DRONE_WAVE, GRAVITY, GRAVITY_LASTS, GRAVITY_SNAP, PULSE, SWARM, PULSES_SHOWN_MOST, placeFrom, planStrike, rangeKm, ringOf, strikeItemsAt, strikeLasts } from "./strikeScene.js";
+import { AIRCRAFT_HEIGHT_KM, AIRCRAFT_SHOWN_MOST, APOGEE_SHARE, BEAM, BEAMS_SHOWN_MOST, INTERCEPTOR_HEAD_PX, MISSILES_SHOWN_MOST, CLOUD, CLOUD_LASTS, FIREWORKS, PRANK, DRONE_PX, DRONE_SHAPE, DRONE_WAVE, GRAVITY, GRAVITY_LASTS, GRAVITY_SNAP, PULSE, SWARM, PULSES_SHOWN_MOST, placeFrom, planStrike, rangeKm, ringOf, strikeItemsAt, strikeLasts } from "./strikeScene.js";
 import { forgetStrikeRequests, getStrikeRequest, replayStrikes, showStrikesOfEvent, subscribeStrikeRequests } from "./strikeStore.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -759,4 +759,49 @@ test("a drone strike is one delta-winged drone diving onto its target, or a wave
   const swarm = plan({ weapon: "drone swarm" }, { from: MOSCOW, to: KYIV });
   assert.equal(swarm.form, "swarm");
   assert.ok(drones(strikeItemsAt(swarm, 2)).every((point) => point.shape === DRONE_SHAPE.quad && point.size === DRONE_PX.swarm));
+});
+
+test("a prank bomb flies as a missile and bursts into confetti and streamers where it lands; one shot down does not", () => {
+  const prank = plan({ weapon: "prank bomb" }, { from: MOSCOW, to: KYIV });
+  const plain = plan({ weapon: "missile strike" }, { from: MOSCOW, to: KYIV });
+  assert.deepEqual([prank.prank, prank.nuclear, prank.hits], [true, false, true]);
+  assert.deepEqual([prank.units[0].start, prank.units[0].flight], [plain.units[0].start, plain.units[0].flight]);
+  const lands = prank.units[0].start + prank.units[0].flight;
+  assert.equal(prank.lasts, lands + PRANK.lasts);
+  const burst = strikeItemsAt(prank, lands + 1);
+  const confetti = burst.points.filter((point) => point.what === "confetti");
+  assert.equal(confetti.length, PRANK.pieces);
+  assert.ok(new Set(confetti.map((point) => JSON.stringify(point.colour))).size >= 5, "of many colours");
+  assert.equal(burst.ribbons.filter((ribbon) => ribbon.what === "streamer").length, PRANK.streamers);
+  // It spreads, and it is gone at the end.
+  const spread = (seconds) => Math.max(...strikeItemsAt(prank, seconds).points.filter((point) => point.what === "confetti").map((point) => rangeKm(point.at, KYIV)));
+  assert.ok(spread(lands + 1.5) > spread(lands + 0.2));
+  assert.deepEqual(strikeItemsAt(prank, prank.lasts + 0.1), { ribbons: [], points: [], discs: [] });
+  const stopped = plan({ weapon: "prank bomb", count: 1, down: 1 }, { from: MOSCOW, to: KYIV });
+  for (let seconds = 0; seconds <= stopped.lasts; seconds += 0.25) assert.ok(strikeItemsAt(stopped, seconds).points.every((point) => point.what !== "confetti"));
+});
+
+test("a firework display sends shells up over its place one after another; they burst into falling stars, and a finale bursts together", () => {
+  const show = plan({ weapon: "firework display" }, { from: KYIV, to: KYIV });
+  assert.equal(show.fireworks, true);
+  assert.equal(show.shown, FIREWORKS.one);
+  assert.equal(plan({ weapon: "firework display", count: 100 }, { from: KYIV, to: KYIV }).shown, FIREWORKS.most);
+  const starts = show.shells.map((shell) => shell.start);
+  // The finale: the last few go up close together, after a pause.
+  const together = Math.min(FIREWORKS.finale, Math.floor(show.shown / 3));
+  const finale = show.shells.slice(-together).map((shell) => shell.start);
+  assert.ok(finale.at(-1) - finale[0] < 1);
+  assert.ok(starts.slice(0, -together).every((start) => start < finale[0]));
+  // A shell going up, then bursting into stars, over the place.
+  const first = show.shells[0];
+  const rising = strikeItemsAt(show, first.start + FIREWORKS.rises / 2);
+  assert.ok(rising.points.some((point) => point.what === "shell"));
+  const burst = strikeItemsAt(show, first.start + FIREWORKS.rises + 0.6);
+  const stars = burst.points.filter((point) => point.what === "star");
+  assert.ok(stars.length >= FIREWORKS.stars);
+  assert.ok(stars.every((point) => rangeKm(point.at, KYIV) < 200));
+  // Kinds: round, ring and willow all appear in a show of the most.
+  const big = plan({ weapon: "firework display", count: 30 }, { from: KYIV, to: KYIV });
+  assert.deepEqual(new Set(big.shells.map((shell) => shell.kind)), new Set(["round", "ring", "willow"]));
+  assert.deepEqual(strikeItemsAt(show, show.lasts + 0.1), { ribbons: [], points: [], discs: [] });
 });
