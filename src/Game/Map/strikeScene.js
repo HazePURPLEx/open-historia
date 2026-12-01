@@ -21,6 +21,14 @@
 // lifts. One that is stopped breaks on a shield that ripples, and the lights
 // stay on.
 //
+// A GRAVITY BOMB comes in on a missile's high arc. Where it lands the place
+// caves in: the ground darkens, rings of light crush inward, the lights round
+// it are torn loose and spiral in, and a black core grows inside a blazing,
+// spinning rim. It holds, crushed to a point; then it snaps back: a blinding
+// flash, a shock wave that tears out far past where it pulled from, debris
+// flung out, ripples rolling on through space, and a black scar left with a
+// crackling rim.
+//
 // A DRONE SWARM streams out in a trickle, weaving and braiding as it comes,
 // red lights blinking. At its target it splits into two rings that circle
 // against each other under a turning red target mark, then the drones peel off
@@ -54,7 +62,7 @@
 // Pure, and nothing here is left to chance twice: the same strike is the same
 // spectacle every time it is played.
 
-import { cloudOf, fliesAsAircraft, isBeam, isNuclear, isPulse, isSwarm } from "../../runtime/strikes.js";
+import { cloudOf, fliesAsAircraft, isBeam, isGravity, isNuclear, isPulse, isSwarm } from "../../runtime/strikes.js";
 import { mapKm, mapOffset } from "../../../server/mapDistance.js";
 import { currentMapMeasure } from "../../runtime/mapMeasure.js";
 
@@ -184,6 +192,32 @@ export const CLOUD = Object.freeze({
 });
 export const CLOUD_LASTS = CLOUD.grows + CLOUD.hangs + CLOUD.thins;
 export const PULSES_SHOWN_MOST = 4;
+// A gravity bomb: how far it pulls in from and how large its core and its scar
+// are (km, and at least px); how far its shock wave goes (km, px); how long it
+// collapses, holds, and how long its wave, its ripples and its scar are seen
+// (s); how many rings crush in, how many lights are torn in, and how many
+// ripples roll out after.
+export const GRAVITY = Object.freeze({
+  pullKm: 60,
+  pullPx: 70,
+  coreKm: 8,
+  corePx: 10,
+  scarKm: 28,
+  scarPx: 30,
+  waveKm: 230,
+  wavePx: 210,
+  collapse: 1.8,
+  hold: 0.35,
+  waveFor: 2.8,
+  rippleGap: 0.6,
+  rippleFor: 2.6,
+  scarFor: 6.5,
+  rings: 5,
+  debris: 34,
+  ripples: 4,
+});
+export const GRAVITY_SNAP = GRAVITY.collapse + GRAVITY.hold;
+export const GRAVITY_LASTS = GRAVITY_SNAP + Math.max(GRAVITY.scarFor, GRAVITY.rippleGap * GRAVITY.ripples + GRAVITY.rippleFor);
 // A drone swarm: how many drones are drawn (the fewest, as many as there are
 // up to the most, and how many for a swarm told as one); how high they fly
 // (km); how long they take to arrive (s: the least, plus one for each so many
@@ -270,6 +304,9 @@ const COLOURS = {
   incendiary: [0.92, 0.3, 0.12],
   incendiaryHeart: [0.7, 0.1, 0.05],
   ember: [1, 0.62, 0.18],
+  void: [0.01, 0.01, 0.025],
+  voidRim: [0.86, 0.95, 1],
+  voidGlow: [0.28, 0.62, 1],
   drone: [0.1, 0.1, 0.12],
   droneLight: [1, 0.16, 0.08],
   droneTrail: [1, 0.86, 0.62],
@@ -415,7 +452,7 @@ export const planStrike = (strike, { from, to, flat = false, kmPerPixel = 0 } = 
   const lost = fallen(shown, down);
   const seconds = aircraft ? AIRCRAFT_SECONDS : MISSILE_SECONDS;
   // (A cloud missile is a conventional missile with another warhead: it flies as one.)
-  const flown = cloudOf(strike.weapon) ? "missile strike" : strike.weapon;
+  const flown = cloudOf(strike.weapon) ? "missile strike" : isGravity(strike.weapon) ? "silo missile" : strike.weapon;
   const flight = clamp(seconds[0] + km / (aircraft ? 1300 : 2400), seconds[0], seconds[1]) * (flown === "missile strike" ? 0.82 : 1);
   // (A bombing run ordered with a strike radius scatters its bombs as wide as it was set: runtime/strikes.js spreadKm.)
   const spread = aircraft ? (nuclear ? 6 : Number(strike.spreadKm) > 0 ? Number(strike.spreadKm) : 24) : nuclear ? 16 : 9;
@@ -482,6 +519,7 @@ export const planStrike = (strike, { from, to, flat = false, kmPerPixel = 0 } = 
     nuclear,
     aircraft,
     cloud: aircraft ? "" : cloudOf(strike.weapon),
+    gravity: !aircraft && isGravity(strike.weapon),
     flat: flat === true,
     from: [from[0], from[1]],
     to: [to[0], to[1]],
@@ -494,7 +532,7 @@ export const planStrike = (strike, { from, to, flat = false, kmPerPixel = 0 } = 
     bomber,
     hits: through.length > 0,
     // (Long enough for the last blast to be seen out, and for what was shot down to have fallen.)
-    lasts: last + Math.max(through.length > 0 ? (nuclear ? NUCLEAR.glowFor : cloudOf(strike.weapon) && !aircraft ? CLOUD_LASTS + (cloudOf(strike.weapon) === "phosphorus" ? CLOUD.smokeAfter : 0) : 1.8) : 1.2, down > 0 ? AFTER_INTERCEPTION : 0),
+    lasts: last + Math.max(through.length > 0 ? (nuclear ? NUCLEAR.glowFor : isGravity(strike.weapon) && !aircraft ? GRAVITY_LASTS : cloudOf(strike.weapon) && !aircraft ? CLOUD_LASTS + (cloudOf(strike.weapon) === "phosphorus" ? CLOUD.smokeAfter : 0) : 1.8) : 1.2, down > 0 ? AFTER_INTERCEPTION : 0),
   };
 };
 
@@ -797,6 +835,129 @@ const phosphorusRain = (items, plan, entry, at, since, kmPerPixel) => {
   }
 };
 
+// A ring round a place drawn bright, with a wider glow under it.
+const glowRing = (items, at, km, width, alpha, { colour = COLOURS.voidRim, glow = COLOURS.voidGlow, what = "gravity" } = {}) => {
+  if (!(km > 0) || !(alpha > 0)) return;
+  const points = ringOf(at, km, 2);
+  items.ribbons.push({ points, width: width * 3 + 2, colour: glow, from: alpha * 0.45, to: alpha * 0.45, what });
+  items.ribbons.push({ points, width, colour, from: alpha, to: alpha, what });
+};
+// Arcs of a ring turning round a place: `count` of them, each `span` degrees.
+const turningArcs = (items, at, km, turned, count, span, width, alpha, colour, what = "gravity") => {
+  for (let arc = 0; arc < count; arc += 1) {
+    const points = [];
+    for (let step = 0; step <= 10; step += 1) {
+      const there = placeFrom(at, turned + (arc * 360) / count + (step * span) / 10, km);
+      points.push([there[0], there[1], 2]);
+    }
+    items.ribbons.push({ points, width, colour, from: 0, to: alpha, what });
+  }
+};
+// Where a gravity bomb has landed, `since` after.
+const gravityBlast = (items, plan, entry, at, since, kmPerPixel) => {
+  if (since < 0) return;
+  const atLeast = (km, pixels) => Math.max(km, pixels * kmPerPixel);
+  const pull = atLeast(GRAVITY.pullKm, GRAVITY.pullPx);
+  const core = atLeast(GRAVITY.coreKm, GRAVITY.corePx);
+  const key = (index, what) => chance(plan.id, entry.index * 1000 + index, what);
+  const snap = GRAVITY_SNAP;
+  if (since < snap) {
+    const pulling = clamp(since / GRAVITY.collapse, 0, 1);
+    const held = since > GRAVITY.collapse;
+    // The first spark where it strikes.
+    if (since < 0.3) items.points.push({ at: [at[0], at[1], 2], size: 14 + 30 * easeOut(since / 0.12), shape: 2, colour: COLOURS.flash, alpha: 1 - since / 0.3, what: "gravity" });
+    // The ground round it darkens as it is pulled, and the dark draws in.
+    items.discs.push({ centre: at, km: pull * (1.25 - 0.35 * pulling), colour: COLOURS.void, alpha: 0.55 * easeOut(since / 0.6) });
+    items.discs.push({ centre: at, km: pull * 0.6, colour: COLOURS.void, alpha: 0.35 * pulling });
+    // Rings of light crushing inward, one after another, brighter as they close.
+    for (let ring = 0; ring < GRAVITY.rings; ring += 1) {
+      const begun = since - 0.08 - ring * 0.3;
+      const closes = 0.75;
+      if (begun < 0 || begun > closes) continue;
+      const gone = begun / closes;
+      glowRing(items, at, core + (pull * 1.2 - core) * (1 - gone * gone), 1.5 + 2.5 * gone, 0.25 + 0.7 * gone);
+    }
+    // The lights round it torn loose and dragged in on spiralling trails, faster the nearer they come.
+    for (let light = 0; light < GRAVITY.debris; light += 1) {
+      const from = pull * (0.45 + 0.75 * Math.sqrt(key(light, "far")));
+      const bearing = key(light, "bearing") * 360;
+      const begins = 0.15 + 0.7 * key(light, "loose");
+      const where = (moment) => {
+        const drawn = clamp((moment - begins) / (GRAVITY.collapse - begins), 0, 1) ** 2.2;
+        return placeFrom(at, bearing + 220 * drawn, core * 0.6 + (from - core * 0.6) * (1 - drawn));
+      };
+      const now = where(since);
+      const loose = since > begins;
+      if (loose && since < GRAVITY.collapse) {
+        const trail = [];
+        for (let step = 8; step >= 0; step -= 1) {
+          const back = where(Math.max(begins, since - step * 0.045));
+          trail.push([back[0], back[1], 2]);
+        }
+        items.ribbons.push({ points: trail, width: 2, colour: COLOURS.lights, from: 0, to: 0.85, what: "torn" });
+      }
+      if (since < GRAVITY.collapse) items.points.push({ at: [now[0], now[1], 2], size: loose ? 6 : 5, shape: 2, colour: loose ? COLOURS.lightCore : COLOURS.lights, alpha: loose ? 1 : 0.8, what: "torn" });
+    }
+    // The core: black, growing, inside a blazing rim with arcs whirling round it; trembling as it holds.
+    const grown = easeOut(clamp((since - 0.25) / (GRAVITY.collapse - 0.25), 0, 1));
+    if (grown > 0) {
+      const tremble = held ? 1 + 0.08 * Math.sin(since * 70) : 1;
+      const size = core * (0.3 + 0.7 * grown) * tremble;
+      items.discs.push({ centre: at, km: size * 1.9, colour: COLOURS.voidGlow, alpha: 0.5 * grown });
+      items.discs.push({ centre: at, km: size, colour: COLOURS.void, alpha: 0.98 });
+      glowRing(items, at, size * 1.08, 2.5 + 2 * grown, 0.6 + 0.4 * grown);
+      turningArcs(items, at, size * 1.45, since * (300 + 500 * grown), 3, 80, 3, 0.95 * grown, COLOURS.voidRim);
+      turningArcs(items, at, size * 1.9, -since * 260, 4, 50, 2, 0.6 * grown, COLOURS.voidGlow);
+      if (held) items.points.push({ at: [at[0], at[1], 3], size: 10 + 8 * Math.sin(since * 50), shape: 2, colour: COLOURS.voidRim, alpha: 0.9, what: "gravity" });
+    }
+    return;
+  }
+  const after = since - snap;
+  // The snap: a blinding flash, the place drowned in white a moment.
+  if (after < 1.1) items.points.push({ at: [at[0], at[1], 4], size: 60 + 220 * easeOut(after / 0.35), shape: 2, colour: COLOURS.flash, alpha: 1 - clamp(after / 1.1, 0, 1), what: "gravity" });
+  if (after < 0.8) items.discs.push({ centre: at, km: pull * (0.4 + 1.1 * easeOut(after / 0.3)), colour: after < 0.25 ? COLOURS.voidRim : COLOURS.flash, alpha: 0.9 * (1 - after / 0.8) });
+  // The shock wave tearing out, a second behind it, and the ripples that roll on after.
+  const wave = atLeast(GRAVITY.waveKm, GRAVITY.wavePx);
+  if (after < GRAVITY.waveFor) {
+    const gone = after / GRAVITY.waveFor;
+    glowRing(items, at, Math.max(core, wave * easeOut(gone)), 8, (1 - gone) ** 1.3);
+    items.discs.push({ centre: at, km: Math.max(core, wave * easeOut(gone)), colour: COLOURS.voidGlow, alpha: 0.22 * (1 - gone) });
+  }
+  const second = after - 0.22;
+  if (second > 0 && second < GRAVITY.waveFor) {
+    const gone = second / GRAVITY.waveFor;
+    glowRing(items, at, Math.max(core, wave * 0.75 * easeOut(gone)), 2.5, 0.7 * (1 - gone));
+  }
+  for (let ripple = 0; ripple < GRAVITY.ripples; ripple += 1) {
+    const begun = after - 0.6 - ripple * GRAVITY.rippleGap;
+    if (begun < 0 || begun > GRAVITY.rippleFor) continue;
+    const gone = begun / GRAVITY.rippleFor;
+    glowRing(items, at, Math.max(core, wave * 0.9 * gone), 1.4, 0.45 * (1 - gone) * (1 - ripple * 0.15));
+  }
+  // Debris flung out on streaks.
+  for (let light = 0; light < GRAVITY.debris; light += 1) {
+    const flung = after / (0.9 + 0.6 * key(light, "fling"));
+    if (flung > 1) continue;
+    const bearing = key(light, "outBearing") * 360;
+    const reach = pull * (0.9 + 1.1 * key(light, "outReach"));
+    const head = placeFrom(at, bearing, core + reach * easeOut(flung));
+    const tail = placeFrom(at, bearing, core + reach * easeOut(Math.max(0, flung - 0.32)));
+    items.ribbons.push({ points: [[tail[0], tail[1], 2], [head[0], head[1], 2]], width: 4, colour: flung < 0.4 ? COLOURS.flash : COLOURS.fire, from: 0, to: 1 - flung, what: "debris" });
+    items.points.push({ at: [head[0], head[1], 2], size: 9, shape: 2, colour: COLOURS.flash, alpha: 1 - flung, what: "debris" });
+  }
+  // The scar: black ground where it was, its rim crackling blue-white as it cools.
+  if (after < GRAVITY.scarFor) {
+    const left = 1 - after / GRAVITY.scarFor;
+    const scar = atLeast(GRAVITY.scarKm, GRAVITY.scarPx) * (0.5 + 0.5 * easeOut(after / 0.4));
+    items.discs.push({ centre: at, km: scar * 1.35, colour: COLOURS.void, alpha: 0.4 * left });
+    items.discs.push({ centre: at, km: scar, colour: COLOURS.void, alpha: 0.9 * Math.min(1, left * 1.6) });
+    items.discs.push({ centre: at, km: scar * 0.7, colour: COLOURS.void, alpha: 0.9 * Math.min(1, left * 1.6) });
+    const crackle = 0.55 + 0.45 * Math.sin(after * 23) * Math.sin(after * 7.3);
+    glowRing(items, at, scar, 2, 0.85 * left * crackle);
+    turningArcs(items, at, scar * 1.12, after * 40, 5, 22, 2, 0.8 * left * (1 - crackle * 0.5), COLOURS.voidRim);
+  }
+};
+
 // What is seen of a drone swarm (planSwarm) `seconds` after it set off.
 const swarmItemsAt = (items, plan, seconds, scale) => {
   const ring = Math.max(SWARM.ringKm, SWARM.ringPx * scale);
@@ -1056,6 +1217,7 @@ export const strikeItemsAt = (plan, seconds, { kmPerPixel = 0 } = {}) => {
       if (landed < 0) continue;
       const ended = entry.way(1);
       if (plan.nuclear) nuclearBlast(items, ended, landed, scale);
+      else if (plan.gravity) gravityBlast(items, plan, entry, ended, landed, scale);
       else if (plan.cloud) cloudOver(items, plan, entry, ended, landed, scale);
       else burst(items, ended, landed, scale, 1.25);
       continue;

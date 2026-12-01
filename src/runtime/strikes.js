@@ -4,7 +4,8 @@
 // a submarine) and flies its arc to the place it hits, where a blast spreads;
 // the aircraft fly there and bomb it; a beam comes down out of orbit onto it;
 // an electromagnetic pulse bursts above it and puts its lights out; a
-// drone swarm circles its target and dives on it one by one; a
+// drone swarm circles its target and dives on it one by one; a gravity bomb
+// collapses the place in on itself, then snaps back in a vast shock wave; a
 // chemical, smoke, incendiary or white phosphorus missile leaves a cloud of its own colour there.
 // Some of them may be shot down on the way (a beam: turned aside above the
 // place it was aimed at), and are seen to be.
@@ -17,7 +18,7 @@
 //   weapon   "silo missile" | "submarine missile" | "missile strike"
 //            | "nuclear bomber" | "bombing run" | "orbital beam" | "emp burst"
 //            | "chemical missile" | "smoke missile" | "incendiary missile" | "white phosphorus"
-//            | "drone swarm"
+//            | "drone swarm" | "gravity bomb"
 //   count    how many missiles, aircraft, beams or pulses
 //   down     how many of them were intercepted (a beam: deflected) before they got there
 //   spreadKm how wide the bombs of a bombing run scatter round the place, in km, where
@@ -32,7 +33,7 @@
 
 import { isStrategicMarker, markerFamilyOf } from "./markerFamily.js";
 
-export const STRIKE_WEAPONS = Object.freeze(["silo missile", "submarine missile", "missile strike", "nuclear bomber", "bombing run", "orbital beam", "emp burst", "chemical missile", "smoke missile", "incendiary missile", "white phosphorus", "drone swarm"]);
+export const STRIKE_WEAPONS = Object.freeze(["silo missile", "submarine missile", "missile strike", "nuclear bomber", "bombing run", "orbital beam", "emp burst", "chemical missile", "smoke missile", "incendiary missile", "white phosphorus", "drone swarm", "gravity bomb"]);
 // Which of them are nuclear, which fly as aircraft, which come down as a beam, which burst as a pulse, which leave a
 // cloud where they land (and of what), and which are plain missiles.
 export const NUCLEAR_WEAPONS = Object.freeze(["silo missile", "submarine missile", "nuclear bomber"]);
@@ -40,6 +41,7 @@ export const AIRCRAFT_WEAPONS = Object.freeze(["nuclear bomber", "bombing run"])
 export const BEAM_WEAPONS = Object.freeze(["orbital beam"]);
 export const PULSE_WEAPONS = Object.freeze(["emp burst"]);
 export const SWARM_WEAPONS = Object.freeze(["drone swarm"]);
+export const GRAVITY_WEAPONS = Object.freeze(["gravity bomb"]);
 export const CLOUD_WEAPONS = Object.freeze({ "chemical missile": "chemical", "smoke missile": "smoke", "incendiary missile": "incendiary", "white phosphorus": "phosphorus" });
 // The most a strike is said to be of, the most strikes a turn adds, and the most the world keeps.
 export const STRIKE_COUNT_MOST = 500;
@@ -60,6 +62,7 @@ export const fliesAsAircraft = (weapon) => AIRCRAFT_WEAPONS.includes(weapon);
 export const isBeam = (weapon) => BEAM_WEAPONS.includes(weapon);
 export const isPulse = (weapon) => PULSE_WEAPONS.includes(weapon);
 export const isSwarm = (weapon) => SWARM_WEAPONS.includes(weapon);
+export const isGravity = (weapon) => GRAVITY_WEAPONS.includes(weapon);
 // The cloud a missile leaves where it lands ("chemical" | "smoke" | "incendiary" | "phosphorus"), or "" for none.
 export const cloudOf = (weapon) => (Object.hasOwn(CLOUD_WEAPONS, weapon) ? CLOUD_WEAPONS[weapon] : "");
 

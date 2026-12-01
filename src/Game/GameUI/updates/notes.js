@@ -62,14 +62,14 @@ const NEW_UPDATES = [
     channel: "beta",
     banners: [
       {
-        title: "New strikes on the map: beams, pulses, clouds and drone swarms",
+        title: "New strikes on the map: beams, pulses, clouds, drone swarms and gravity bombs",
         items: [
           "An ion cannon, an orbital laser or any other beam from the sky comes down onto its target and burns there. One that is deflected ripples on a shield.",
           "An electromagnetic pulse flashes over its target, rings of charge race out, and the lights go out until the power comes back.",
           "Chemical, smoke and incendiary missiles leave a drifting cloud where they land: green gas, grey smoke or a burning red haze.",
           "White phosphorus bursts above its target and rains burning streamers down before its white smoke rolls in.",
-          "A drone swarm weaves in, circles its target under a turning red mark, then dives on it one drone at a time.",
-          "Drones that are shot down are met by tracer fire from the ground and burst in the air.",
+          "A drone swarm weaves in, circles its target under a turning red mark and dives on it one drone at a time. Those shot down burst in the air.",
+          "A gravity bomb caves its target in, dragging the lights round it into a black core, then snaps back in a vast shock wave that leaves a black scar.",
         ],
       },
     ],
