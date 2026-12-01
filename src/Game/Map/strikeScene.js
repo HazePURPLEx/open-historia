@@ -21,6 +21,17 @@
 // lifts. One that is stopped breaks on a shield that ripples, and the lights
 // stay on.
 //
+// A LASER STRIKE is a focused red beam fired straight from its launch site
+// at its target. First it locks on: a faint aiming line flickers between them
+// and a small red dot settles on the target. Then red light gathers at the
+// launch site, and the beam fires: a white-hot core inside a deep red beam in
+// a faint red haze. Where it strikes there is a blinding hot spot with sparks
+// and vapour thrown off it, and the spot is drawn slowly across the target,
+// cutting a molten line. Then it is gone, and the cut cools from bright orange
+// through deep red to char. Each beam of a strike of more makes its own cut,
+// one after another. One that is stopped blooms and scatters short of its
+// target, and cuts nothing.
+//
 // PARATROOPERS fly in as a bombing run does, in transport aircraft; as each
 // comes over the drop zone a stick of soldiers jumps from it, their canopies
 // opening one after another behind it. They sway down, drifting with the wind,
@@ -85,7 +96,7 @@
 // Pure, and nothing here is left to chance twice: the same strike is the same
 // spectacle every time it is played.
 
-import { cloudOf, fliesAsAircraft, isBeam, isFireworks, isGravity, isNuclear, isParatroopers, isPrank, isPulse, isSwarm } from "../../runtime/strikes.js";
+import { cloudOf, fliesAsAircraft, isBeam, isFireworks, isGravity, isLaser, isNuclear, isParatroopers, isPrank, isPulse, isSwarm } from "../../runtime/strikes.js";
 import { mapKm, mapOffset } from "../../../server/mapDistance.js";
 import { currentMapMeasure } from "../../runtime/mapMeasure.js";
 
@@ -215,6 +226,11 @@ export const CLOUD = Object.freeze({
 });
 export const CLOUD_LASTS = CLOUD.grows + CLOUD.hangs + CLOUD.thins;
 export const PULSES_SHOWN_MOST = 4;
+// A laser strike: how many beams are drawn at most, how long it locks on,
+// charges, burns and how long its cut is seen cooling (s), how long after one
+// beam the next fires, how long a cut it makes (km, and at least px), and where
+// along its way one that is stopped scatters.
+export const LASER = Object.freeze({ most: 4, locks: 0.9, charges: 0.6, burns: 2.6, cools: 4.5, gap: 0.8, cutKm: 18, cutPx: 50, stoppedAt: 0.86 });
 // Paratroopers: how many jump from each aircraft, over how long a stretch
 // before and past the target they jump (km, and at least px), how long a canopy takes to open and to come down (s), how high
 // they jump from on a flat map (px, drawn leaning north as fireworks are), how
@@ -370,6 +386,11 @@ const COLOURS = {
   incendiaryHeart: [0.7, 0.1, 0.05],
   ember: [1, 0.62, 0.18],
   void: [0.01, 0.01, 0.025],
+  laser: [1, 0.1, 0.06],
+  laserHaze: [0.85, 0.04, 0.03],
+  laserCore: [1, 0.9, 0.86],
+  molten: [1, 0.58, 0.16],
+  char: [0.12, 0.08, 0.06],
   transport: [0.5, 0.54, 0.5],
   canopy: [0.56, 0.6, 0.4],
   rigging: [0.22, 0.24, 0.18],
@@ -510,6 +531,7 @@ export const planStrike = (strike, { from, to, flat = false, kmPerPixel = 0 } = 
   const km = Math.max(1, rangeKm(from, to));
   if (isBeam(strike.weapon)) return planBeam(strike, { from, to, km, flat, kmPerPixel });
   if (isPulse(strike.weapon)) return planPulse(strike, { from, to, km, flat });
+  if (isLaser(strike.weapon)) return planLaser(strike, { from, to, km, flat });
   if (isFireworks(strike.weapon)) return planFireworks(strike, { to, km, flat, kmPerPixel });
   if (isSwarm(strike.weapon)) return planSwarm(strike, { from, to, km, flat });
   const aircraft = fliesAsAircraft(strike.weapon);
@@ -833,6 +855,56 @@ const planFireworks = (strike, { to, km, flat }) => {
     bomber: -1,
     hits: true,
     lasts: last + FIREWORKS.rises + FIREWORKS.burns * 1.6 + 0.3,
+  };
+};
+
+// A laser strike laid out: a beam (a unit) for each of as many as are drawn,
+// each firing a while after the last, each cutting across the target at its
+// own angle; the ones stopped are the last to fire.
+const planLaser = (strike, { from, to, km, flat }) => {
+  const count = Math.max(1, Math.round(Number(strike.count) || 1));
+  const shown = Math.min(LASER.most, count);
+  const wanted = Math.max(0, Math.min(count, Math.round(Number(strike.down) || 0)));
+  const down = wanted >= count ? shown : wanted === 0 ? 0 : clamp(Math.round((wanted * shown) / count), 1, shown - 1);
+  const way = bentWay(from, to, 0);
+  const units = [];
+  for (let index = 0; index < shown; index += 1) {
+    const stopped = index >= shown - down;
+    units.push({
+      index,
+      start: index * LASER.gap,
+      flight: LASER.locks + LASER.charges,
+      down: stopped ? LASER.stoppedAt : null,
+      interceptor: null,
+      way,
+      height: () => 0,
+      lands: to,
+      // (Its cut: across the target at an angle of its own, through it.)
+      cut: chance(strike.id, index, "cut") * 180,
+    });
+  }
+  const last = units.reduce((latest, entry) => Math.max(latest, entry.start), 0);
+  const hits = units.some((entry) => entry.down === null);
+  return {
+    id: strike.id,
+    weapon: strike.weapon,
+    nuclear: false,
+    aircraft: false,
+    beam: false,
+    pulse: false,
+    laser: true,
+    flat: flat === true,
+    from: [from[0], from[1]],
+    to: [to[0], to[1]],
+    km,
+    count,
+    shown,
+    down,
+    gapKm: 0,
+    units,
+    bomber: -1,
+    hits,
+    lasts: last + LASER.locks + LASER.charges + LASER.burns + (hits ? LASER.cools : 1),
   };
 };
 
@@ -1196,6 +1268,87 @@ const fireworksItemsAt = (items, plan, seconds, scale) => {
   return items;
 };
 
+// What is seen of a laser strike (planLaser) `seconds` after it began.
+const laserItemsAt = (items, plan, seconds, scale) => {
+  const cutLength = Math.max(LASER.cutKm, LASER.cutPx * scale);
+  const line = (a, b, width, colour, alpha, what) => items.ribbons.push({ points: straight(a, b), width, colour, from: alpha, to: alpha, what });
+  // (A beam is drawn as a line of points between its two ends, so that it lies on the ground on a globe too.)
+  const straight = (a, b) => {
+    const points = [];
+    for (let step = 0; step <= 24; step += 1) {
+      const t = step / 24;
+      points.push([a[0] + (unwrap(b[0], a[0]) - a[0]) * t, a[1] + (b[1] - a[1]) * t, 3]);
+    }
+    return points;
+  };
+  for (const entry of plan.units) {
+    const since = seconds - entry.start;
+    if (since < 0) continue;
+    const source = plan.from;
+    const stopped = entry.down !== null;
+    const cutFrom = placeFrom(plan.to, entry.cut, cutLength / 2);
+    const cutTo = placeFrom(plan.to, entry.cut + 180, cutLength / 2);
+    const burning = since - LASER.locks - LASER.charges;
+    // Where the beam strikes now: drawn across the cut as it burns; one stopped, short of the target.
+    const along = clamp(burning / LASER.burns, 0, 1);
+    const spot = stopped ? entry.way(entry.down) : [cutFrom[0] + (unwrap(cutTo[0], cutFrom[0]) - cutFrom[0]) * along, cutFrom[1] + (cutTo[1] - cutFrom[1]) * along];
+    if (burning < 0) {
+      // Locking on: a faint aiming line that flickers, and a dot that settles on the target and tightens.
+      const flicker = Math.sin(since * 47) > -0.3 ? 1 : 0.35;
+      const on = Math.min(1, since / 0.25);
+      line(source, cutFrom, 1, COLOURS.laser, 0.35 * on * flicker, "aim");
+      const tight = since < LASER.locks ? 1 : 1 - (since - LASER.locks) / LASER.charges;
+      items.points.push({ at: [cutFrom[0], cutFrom[1], 3], size: 6 + 10 * tight, shape: 0, colour: COLOURS.laser, alpha: 0.9 * on, what: "aim" });
+      items.points.push({ at: [cutFrom[0], cutFrom[1], 3], size: 3, shape: 2, colour: COLOURS.laserCore, alpha: on, what: "aim" });
+      // Charging: red light gathering at the launch site.
+      if (since > LASER.locks) {
+        const gathered = (since - LASER.locks) / LASER.charges;
+        items.points.push({ at: [source[0], source[1], 3], size: 10 + 26 * gathered, shape: 0, colour: COLOURS.laser, alpha: 0.4 + 0.6 * gathered, what: "charge" });
+        items.points.push({ at: [source[0], source[1], 3], size: 4 + 6 * gathered, shape: 2, colour: COLOURS.laserCore, alpha: gathered, what: "charge" });
+      }
+      continue;
+    }
+    if (burning < LASER.burns) {
+      // Firing: haze, beam and core, trembling a little; the launch site ablaze with it.
+      const tremble = 0.85 + 0.15 * Math.sin(seconds * 61 + entry.index);
+      const on = Math.min(1, burning / 0.08) * (burning > LASER.burns - 0.12 ? (LASER.burns - burning) / 0.12 : 1);
+      line(source, spot, 16 * tremble, COLOURS.laserHaze, 0.22 * on, "laser");
+      line(source, spot, 5 * tremble, COLOURS.laser, 0.9 * on, "laser");
+      line(source, spot, 1.6, COLOURS.laserCore, on, "laser");
+      items.points.push({ at: [source[0], source[1], 3], size: 26 * tremble, shape: 0, colour: COLOURS.laser, alpha: 0.8 * on, what: "laser" });
+      items.points.push({ at: [source[0], source[1], 3], size: 9, shape: 2, colour: COLOURS.laserCore, alpha: on, what: "laser" });
+      if (stopped) {
+        // Stopped: it blooms and scatters there, in a wash of red.
+        items.points.push({ at: [spot[0], spot[1], 3], size: 40 + 14 * Math.sin(seconds * 23), shape: 0, colour: COLOURS.laser, alpha: 0.7 * on, what: "scatter" });
+        items.points.push({ at: [spot[0], spot[1], 3], size: 60, shape: 3, colour: COLOURS.laserHaze, alpha: 0.4 * on * tremble, what: "scatter" });
+        continue;
+      }
+      // The hot spot: blinding, with sparks and vapour thrown off it.
+      items.points.push({ at: [spot[0], spot[1], 3], size: 64 * tremble, shape: 0, colour: COLOURS.laser, alpha: 0.45 * on, what: "hotspot" });
+      items.points.push({ at: [spot[0], spot[1], 3], size: 36 * tremble, shape: 0, colour: COLOURS.molten, alpha: on, what: "hotspot" });
+      items.points.push({ at: [spot[0], spot[1], 3], size: 12, shape: 2, colour: COLOURS.laserCore, alpha: on, what: "hotspot" });
+      for (let spark = 0; spark < 8; spark += 1) {
+        const life = (burning * 3 + spark / 8) % 1;
+        const away = placeFrom(spot, chance(plan.id, entry.index * 100 + spark, "spark") * 360 + burning * 40, cutLength * 0.18 * life);
+        items.points.push({ at: [away[0], away[1], 3], size: 4, shape: 2, colour: life < 0.4 ? COLOURS.laserCore : COLOURS.molten, alpha: (1 - life) * on, what: "spark" });
+      }
+    }
+    if (stopped) continue;
+    // The cut: as far as it has burned, bright behind the spot and cooling from orange through red to char.
+    const cooled = Math.max(0, burning - LASER.burns);
+    if (cooled > LASER.cools) continue;
+    const reach = [cutFrom[0] + (unwrap(cutTo[0], cutFrom[0]) - cutFrom[0]) * along, cutFrom[1] + (cutTo[1] - cutFrom[1]) * along];
+    const heat = 1 - clamp(cooled / (LASER.cools * 0.6), 0, 1);
+    const fading = 1 - clamp((cooled - LASER.cools * 0.6) / (LASER.cools * 0.4), 0, 1);
+    line(cutFrom, reach, 6, COLOURS.char, 0.75 * fading, "cut");
+    if (heat > 0) {
+      line(cutFrom, reach, 7, COLOURS.laser, 0.35 * heat, "cut");
+      line(cutFrom, reach, 2.4, heat > 0.5 ? COLOURS.molten : COLOURS.laser, heat, "cut");
+    }
+  }
+  return items;
+};
+
 // What is seen of a drone swarm (planSwarm) `seconds` after it set off.
 const swarmItemsAt = (items, plan, seconds, scale) => {
   const ring = Math.max(SWARM.ringKm, SWARM.ringPx * scale);
@@ -1430,6 +1583,7 @@ export const strikeItemsAt = (plan, seconds, { kmPerPixel = 0 } = {}) => {
   const scale = Number.isFinite(kmPerPixel) && kmPerPixel > 0 ? kmPerPixel : 0;
   if (plan.beam) return beamItemsAt(items, plan, seconds, scale);
   if (plan.pulse) return pulseItemsAt(items, plan, seconds, scale);
+  if (plan.laser) return laserItemsAt(items, plan, seconds, scale);
   if (plan.fireworks) return fireworksItemsAt(items, plan, seconds, scale);
   if (plan.swarm) return swarmItemsAt(items, plan, seconds, scale);
   // How large an aircraft is drawn: smaller where they have had to be drawn close together.

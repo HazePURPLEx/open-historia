@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { MAP_LAYER_ORDER } from "./mapLayerOrder.js";
 import { STRIKE_LAYER_ID, WORLD_COPIES_MOST, buildStrikeVertices, worldCopies } from "./strikeCustomLayer.js";
 import { findPlaceEntry, strikeEnds } from "./strikePlaces.js";
-import { AIRCRAFT_HEIGHT_KM, AIRCRAFT_SHOWN_MOST, APOGEE_SHARE, BEAM, BEAMS_SHOWN_MOST, INTERCEPTOR_HEAD_PX, MISSILES_SHOWN_MOST, CHUTES, CLOUD, CLOUD_LASTS, FIREWORKS, PRANK, DRONE_PX, DRONE_SHAPE, DRONE_WAVE, GRAVITY, GRAVITY_LASTS, GRAVITY_SNAP, PULSE, SWARM, PULSES_SHOWN_MOST, placeFrom, planStrike, rangeKm, ringOf, strikeItemsAt, strikeLasts } from "./strikeScene.js";
+import { AIRCRAFT_HEIGHT_KM, AIRCRAFT_SHOWN_MOST, APOGEE_SHARE, BEAM, BEAMS_SHOWN_MOST, INTERCEPTOR_HEAD_PX, MISSILES_SHOWN_MOST, CHUTES, LASER, CLOUD, CLOUD_LASTS, FIREWORKS, PRANK, DRONE_PX, DRONE_SHAPE, DRONE_WAVE, GRAVITY, GRAVITY_LASTS, GRAVITY_SNAP, PULSE, SWARM, PULSES_SHOWN_MOST, placeFrom, planStrike, rangeKm, ringOf, strikeItemsAt, strikeLasts } from "./strikeScene.js";
 import { forgetStrikeRequests, getStrikeRequest, replayStrikes, showStrikesOfEvent, subscribeStrikeRequests } from "./strikeStore.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -826,4 +826,31 @@ test("paratroopers fly in transport aircraft and drop soldiers by parachute who 
   const defended = plan({ weapon: "paratroopers", count: 3, down: 2 }, { from: MOSCOW, to: KYIV });
   const late = Math.max(...defended.units.map((entry) => entry.start + entry.flight)) + CHUTES.falls * 1.2;
   assert.equal(strikeItemsAt(defended, late).points.filter((point) => point.what === "soldier").length, CHUTES.each);
+});
+
+test("a laser strike locks on, charges, then burns a red beam from its launch site across the target, cutting a line that cools; one stopped scatters short", () => {
+  const laser = plan({ weapon: "laser strike", count: 2 }, { from: MOSCOW, to: KYIV });
+  assert.deepEqual([laser.laser, laser.shown, laser.hits], [true, 2, true]);
+  const fires = LASER.locks + LASER.charges;
+  const lines = (seconds, what) => strikeItemsAt(laser, seconds).ribbons.filter((ribbon) => ribbon.what === what);
+  // Locking on: the aiming line only; then the beam, from the launch site.
+  assert.ok(lines(0.4, "aim").length === 1 && lines(0.4, "laser").length === 0);
+  const beams = lines(fires + 0.5, "laser");
+  assert.equal(beams.length, 3, "haze, beam and core");
+  assert.ok(rangeKm(beams[0].points[0], MOSCOW) < 1);
+  // It is drawn across the target, cutting: the cut grows, and is about the target.
+  const cut = (seconds) => lines(seconds, "cut").at(-1);
+  const early = cut(fires + 0.4), late = cut(fires + LASER.burns - 0.1);
+  assert.ok(rangeKm(late.points[0], late.points.at(-1)) > rangeKm(early.points[0], early.points.at(-1)));
+  assert.ok(rangeKm(late.points[12], KYIV) < LASER.cutKm * 2);
+  // Burnt out: no beam, the cut still there, cooling; then gone.
+  assert.equal(lines(fires + LASER.burns + 0.3 + LASER.gap, "laser").length, 0);
+  assert.ok(lines(fires + LASER.burns + 1, "cut").length > 0);
+  assert.deepEqual(strikeItemsAt(laser, laser.lasts + 0.1), { ribbons: [], points: [], discs: [] });
+  // All stopped: they scatter short of the target and cut nothing.
+  const stopped = plan({ weapon: "laser strike", count: 1, down: 1 }, { from: MOSCOW, to: KYIV });
+  assert.equal(stopped.hits, false);
+  const met = strikeItemsAt(stopped, fires + 1);
+  assert.ok(met.points.some((point) => point.what === "scatter"));
+  assert.equal(met.ribbons.filter((ribbon) => ribbon.what === "cut").length, 0);
 });
