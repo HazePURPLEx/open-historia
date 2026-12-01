@@ -62,14 +62,14 @@ const NEW_UPDATES = [
     channel: "beta",
     banners: [
       {
-        title: "Beams, pulses and clouds of gas and smoke on the map",
+        title: "New strikes on the map: beams, pulses, clouds and drone swarms",
         items: [
-          "An ion cannon, an orbital laser or any other beam from the sky is now played on the map when an event tells of one.",
-          "The beam gathers high above, comes down onto its target and burns there, leaving a scorch that glows on after it.",
-          "A beam that is deflected stops on a shield above its target, which ripples where it meets it.",
-          "An electromagnetic pulse is played too: it flashes high over its target, and rings of charge race out over the ground.",
-          "Under the pulse the lights flicker and go out, and the place stays dark until its power comes back. One that is stopped breaks on a shield.",
-          "Chemical, smoke, incendiary and white phosphorus strikes are played too: each leaves a drifting cloud, green gas, grey smoke, a burning red haze or white smoke under a rain of burning streamers.",
+          "An ion cannon, an orbital laser or any other beam from the sky comes down onto its target and burns there. One that is deflected ripples on a shield.",
+          "An electromagnetic pulse flashes over its target, rings of charge race out, and the lights go out until the power comes back.",
+          "Chemical, smoke and incendiary missiles leave a drifting cloud where they land: green gas, grey smoke or a burning red haze.",
+          "White phosphorus bursts above its target and rains burning streamers down before its white smoke rolls in.",
+          "A drone swarm weaves in, circles its target under a turning red mark, then dives on it one drone at a time.",
+          "Drones that are shot down are met by tracer fire from the ground and burst in the air.",
         ],
       },
     ],

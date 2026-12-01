@@ -21,6 +21,12 @@
 // lifts. One that is stopped breaks on a shield that ripples, and the lights
 // stay on.
 //
+// A DRONE SWARM streams out in a trickle, weaving and braiding as it comes,
+// red lights blinking. At its target it splits into two rings that circle
+// against each other under a turning red target mark, then the drones peel off
+// one by one and dive on it, each hit a small blast: a ripple of them. Those
+// shot down are met by tracer from the ground and pop in the air.
+//
 // A CLOUD MISSILE (chemical, smoke, incendiary or white phosphorus) flies as a missile does, but
 // where it lands it only pops, and a cloud of its own colour billows out of it
 // and drifts with the wind: green gas, grey smoke, or a red haze with embers
@@ -48,7 +54,7 @@
 // Pure, and nothing here is left to chance twice: the same strike is the same
 // spectacle every time it is played.
 
-import { cloudOf, fliesAsAircraft, isBeam, isNuclear, isPulse } from "../../runtime/strikes.js";
+import { cloudOf, fliesAsAircraft, isBeam, isNuclear, isPulse, isSwarm } from "../../runtime/strikes.js";
 import { mapKm, mapOffset } from "../../../server/mapDistance.js";
 import { currentMapMeasure } from "../../runtime/mapMeasure.js";
 
@@ -178,6 +184,33 @@ export const CLOUD = Object.freeze({
 });
 export const CLOUD_LASTS = CLOUD.grows + CLOUD.hangs + CLOUD.thins;
 export const PULSES_SHOWN_MOST = 4;
+// A drone swarm: how many drones are drawn (the fewest, as many as there are
+// up to the most, and how many for a swarm told as one); how high they fly
+// (km); how long they take to arrive (s: the least, plus one for each so many
+// km, and the most); how long they take to set off, all of them; how far they
+// weave and bow aside (km, share of the way); the rings they circle in (km,
+// and at least px), how fast (degrees a second), how long each circles (s,
+// least and most), how long its dive takes and its blast is seen (s).
+export const SWARM = Object.freeze({
+  least: 12,
+  most: 40,
+  one: 26,
+  highKm: 0.6,
+  seconds: Object.freeze([3.6, 700, 8]),
+  launch: 1.1,
+  weaveKm: 5,
+  // (How wide it spreads on its way, km, and at least px.)
+  spreadKm: 12,
+  spreadPx: 26,
+  bend: 0.07,
+  ringKm: 13,
+  ringPx: 30,
+  turns: 150,
+  circles: Object.freeze([0.5, 2.6]),
+  dives: 0.42,
+  blast: 1.1,
+  tracer: 0.35,
+});
 export const PULSE = Object.freeze({
   burstKm: 40,
   spreadKm: 30,
@@ -237,6 +270,11 @@ const COLOURS = {
   incendiary: [0.92, 0.3, 0.12],
   incendiaryHeart: [0.7, 0.1, 0.05],
   ember: [1, 0.62, 0.18],
+  drone: [0.1, 0.1, 0.12],
+  droneLight: [1, 0.16, 0.08],
+  droneTrail: [1, 0.86, 0.62],
+  lockOn: [1, 0.22, 0.12],
+  tracer: [1, 0.92, 0.45],
   phosphorus: [0.95, 0.96, 0.94],
   phosphorusHeart: [0.8, 0.82, 0.82],
   phosphorusSpark: [1, 1, 0.9],
@@ -365,6 +403,7 @@ export const planStrike = (strike, { from, to, flat = false, kmPerPixel = 0 } = 
   const km = Math.max(1, rangeKm(from, to));
   if (isBeam(strike.weapon)) return planBeam(strike, { from, to, km, flat, kmPerPixel });
   if (isPulse(strike.weapon)) return planPulse(strike, { from, to, km, flat });
+  if (isSwarm(strike.weapon)) return planSwarm(strike, { from, to, km, flat });
   const aircraft = fliesAsAircraft(strike.weapon);
   const nuclear = isNuclear(strike.weapon);
   const most = aircraft ? AIRCRAFT_SHOWN_MOST : MISSILES_SHOWN_MOST;
@@ -568,6 +607,68 @@ const planPulse = (strike, { from, to, km, flat }) => {
   };
 };
 
+// A drone swarm laid out. Each drone has its own way (bowed a little to one
+// side or the other, so the swarm braids), sets off a moment after the last,
+// and arrives on its ring at its own place round it; then circles (one ring
+// one way, the other the other) and dives on a place of its own near the
+// target. Each unit's `flight` is its way there; `circle` how long it circles;
+// `down`, for one shot down, the share of its way where it is.
+const planSwarm = (strike, { from, to, km, flat }) => {
+  const count = Math.max(1, Math.round(Number(strike.count) || 1));
+  const shown = count < SWARM.least ? SWARM.one : Math.min(SWARM.most, count);
+  const wanted = Math.max(0, Math.min(count, Math.round(Number(strike.down) || 0)));
+  const down = wanted >= count ? shown : wanted === 0 ? 0 : clamp(Math.round((wanted * shown) / count), 1, shown - 1);
+  const lost = fallen(shown, down);
+  const [least, perKm, most] = SWARM.seconds;
+  const flight = clamp(least + km / perKm, least, most);
+  const high = flat ? 0 : SWARM.highKm;
+  const units = [];
+  for (let index = 0; index < shown; index += 1) {
+    const bend = (chance(strike.id, index, "bend") - 0.5) * 2 * SWARM.bend;
+    const way = bentWay(from, to, bend);
+    const shot = lost.has(index);
+    units.push({
+      index,
+      start: SWARM.launch * chance(strike.id, index, "start"),
+      flight: flight * (0.92 + 0.16 * chance(strike.id, index, "pace")),
+      down: shot ? 0.72 + 0.22 * chance(strike.id, index, "shot") : null,
+      interceptor: null,
+      way,
+      height: () => high,
+      lands: placeFrom(to, chance(strike.id, index, "hitBearing") * 360, chance(strike.id, index, "hitAway")),
+      // Where on its ring it comes in, which ring, how long it circles, how it weaves.
+      ring: chance(strike.id, index, "ring") * 360,
+      turning: index % 2 === 0 ? 1 : -1,
+      circle: SWARM.circles[0] + (SWARM.circles[1] - SWARM.circles[0]) * chance(strike.id, index, "circle"),
+      weave: [0.8 + 1.4 * chance(strike.id, index, "weaveBeat"), chance(strike.id, index, "weavePhase") * Math.PI * 2],
+      blink: chance(strike.id, index, "blink"),
+    });
+  }
+  const ended = (entry) => entry.start + entry.flight * (entry.down ?? 1) + (entry.down === null ? entry.circle + SWARM.dives + SWARM.blast : 1.2);
+  const through = units.filter((entry) => entry.down === null);
+  return {
+    id: strike.id,
+    weapon: strike.weapon,
+    nuclear: false,
+    aircraft: false,
+    beam: false,
+    pulse: false,
+    swarm: true,
+    flat: flat === true,
+    from: [from[0], from[1]],
+    to: [to[0], to[1]],
+    km,
+    count,
+    shown,
+    down,
+    gapKm: 0,
+    units,
+    bomber: -1,
+    hits: through.length > 0,
+    lasts: units.reduce((latest, entry) => Math.max(latest, ended(entry)), 0) + 0.2,
+  };
+};
+
 // ---- what is seen of it at a moment --------------------------------------------------------
 
 // A ring on the ground round a place, as the points of a ribbon.
@@ -696,6 +797,111 @@ const phosphorusRain = (items, plan, entry, at, since, kmPerPixel) => {
   }
 };
 
+// What is seen of a drone swarm (planSwarm) `seconds` after it set off.
+const swarmItemsAt = (items, plan, seconds, scale) => {
+  const ring = Math.max(SWARM.ringKm, SWARM.ringPx * scale);
+  const high = plan.flat ? 0 : SWARM.highKm;
+  const near = (place, to) => [unwrap(place[0], to[0]), place[1]];
+  const mix = (a, b, share) => {
+    const there = near(b, a);
+    return [a[0] + (there[0] - a[0]) * share, a[1] + (there[1] - a[1]) * share];
+  };
+  // Where a drone is, `since` after it set off: weaving along its way, gathering onto its ring as it comes in,
+  // circling, then diving. Returns [lng, lat, height], or null once it has hit.
+  const where = (entry, since) => {
+    const share = since / entry.flight;
+    if (share <= 1) {
+      const along = entry.way(share);
+      const ahead = entry.way(Math.min(1.02, share + 0.02));
+      const side = bearingOf(along, ahead) + 90;
+      const open = Math.sin(share * Math.PI) ** 0.6;
+      const spread = Math.max(SWARM.spreadKm, SWARM.spreadPx * scale) * (chance(plan.id, entry.index, "lane") - 0.5) * 2;
+      const weave = open * (spread + SWARM.weaveKm * Math.sin(since * entry.weave[0] * 2.4 + entry.weave[1]));
+      const weaving = placeFrom(along, side, weave);
+      const gathering = easeOut(clamp((share - 0.72) / 0.28, 0, 1));
+      const onRing = placeFrom(plan.to, entry.ring, ring * (0.85 + 0.3 * entry.weave[1] / (Math.PI * 2)));
+      const at = mix(weaving, onRing, gathering * gathering);
+      return [at[0], at[1], high];
+    }
+    const circled = since - entry.flight;
+    const radius = ring * (0.85 + 0.3 * entry.weave[1] / (Math.PI * 2));
+    const turned = (moment) => entry.ring + entry.turning * SWARM.turns * Math.min(moment, entry.circle);
+    if (circled <= entry.circle) {
+      const at = placeFrom(plan.to, turned(circled), radius * (1 + 0.06 * Math.sin(circled * 3 + entry.weave[1])));
+      return [at[0], at[1], high];
+    }
+    const diving = (circled - entry.circle) / SWARM.dives;
+    if (diving > 1) return null;
+    const from = placeFrom(plan.to, turned(entry.circle), radius);
+    const hit = placeFrom(plan.to, chance(plan.id, entry.index, "hitBearing") * 360, ring * 0.55 * Math.sqrt(chance(plan.id, entry.index, "hitAway")));
+    const fall = diving * diving;
+    const at = mix(from, hit, easeOut(diving));
+    return [at[0], at[1], high * (1 - fall)];
+  };
+  // The target mark: a red ring that turns over the target while any are circling it, in six arcs.
+  const arriving = plan.units.filter((entry) => entry.down === null);
+  if (arriving.length > 0) {
+    const first = Math.min(...arriving.map((entry) => entry.start + entry.flight * 0.85));
+    const last = Math.max(...arriving.map((entry) => entry.start + entry.flight + entry.circle + SWARM.dives));
+    if (seconds > first && seconds < last + 0.5) {
+      const shown = Math.min(1, (seconds - first) / 0.5) * (seconds > last ? 1 - (seconds - last) / 0.5 : 1);
+      const beat = 0.75 + 0.25 * Math.sin(seconds * 6);
+      const spin = seconds * 40;
+      const mark = ring * 1.4;
+      for (let arc = 0; arc < 6; arc += 1) {
+        const points = [];
+        for (let step = 0; step <= 8; step += 1) {
+          const at = placeFrom(plan.to, spin + arc * 60 + step * 4, mark);
+          points.push([at[0], at[1], 1]);
+        }
+        items.ribbons.push({ points, width: 3, colour: COLOURS.lockOn, from: 0.75 * shown * beat, to: 0.75 * shown * beat, what: "lock" });
+      }
+      items.points.push({ at: [plan.to[0], plan.to[1], 1], size: 10 + 3 * beat, shape: 3, colour: COLOURS.lockOn, alpha: 0.7 * shown, what: "lock" });
+    }
+  }
+  for (const entry of plan.units) {
+    const since = seconds - entry.start;
+    if (since < 0) continue;
+    const shotAt = entry.down === null ? Infinity : entry.down * entry.flight;
+    if (since > shotAt) {
+      // Shot down: tracer from the ground meets it, and it pops in the air.
+      const at = where(entry, shotAt);
+      const after = since - shotAt;
+      const gun = placeFrom(plan.to, chance(plan.id, entry.index, "gun") * 360, ring * 0.3);
+      if (after < SWARM.tracer) {
+        const reach = 1 - after / SWARM.tracer;
+        items.ribbons.push({ points: [[gun[0], gun[1], 0], [unwrap(at[0], gun[0]), at[1], at[2]]], width: 2, colour: COLOURS.tracer, from: 0.2 * reach, to: 0.95 * reach, what: "tracer" });
+      }
+      if (after < 0.7) {
+        const left = 1 - after / 0.7;
+        items.points.push({ at, size: 8 + 22 * easeOut(after / 0.2), shape: 2, colour: after < 0.12 ? COLOURS.flash : COLOURS.fire, alpha: left, what: "popped" });
+        items.points.push({ at, size: 10 + 26 * easeOut(after / 0.7), shape: 3, colour: COLOURS.fire, alpha: 0.6 * left, what: "popped" });
+      }
+      continue;
+    }
+    const at = where(entry, since);
+    if (!at) {
+      // It has hit: a small blast where it dived.
+      const hit = where(entry, entry.flight + entry.circle + SWARM.dives - 1e-6);
+      burst(items, [hit[0], hit[1]], since - entry.flight - entry.circle - SWARM.dives, scale, 0.75);
+      continue;
+    }
+    const diving = since > entry.flight + entry.circle;
+    // A short trail behind it, hot as it dives.
+    const trail = [];
+    for (let step = 6; step >= 0; step -= 1) {
+      const back = where(entry, Math.max(0, since - step * (diving ? 0.03 : 0.05)));
+      if (back) trail.push([unwrap(back[0], at[0]), back[1], back[2]]);
+    }
+    if (trail.length > 1) items.ribbons.push({ points: trail, width: diving ? 3 : 1.6, colour: diving ? COLOURS.fire : COLOURS.droneTrail, from: 0, to: diving ? 0.9 : 0.45, what: "drone" });
+    const toward = where(entry, since + 0.04) ?? at;
+    items.points.push({ at, toward: [unwrap(toward[0], at[0]), toward[1], toward[2]], size: diving ? 8 : 7, shape: 1, colour: COLOURS.drone, alpha: 0.95, what: "drone" });
+    const blinking = diving || Math.sin((seconds * 5 + entry.blink) * Math.PI * 2) > -0.2;
+    if (blinking) items.points.push({ at, size: diving ? 9 : 6, shape: 0, colour: diving ? COLOURS.fire : COLOURS.droneLight, alpha: 0.95, what: "droneLight" });
+  }
+  return items;
+};
+
 // What is sent up at one that is intercepted: it leaves the ground `seconds`
 // before the two meet and climbs to where they do, a cold streak against the
 // fire of the attack. `since` is the time since they met (under nothing before).
@@ -786,6 +992,7 @@ export const strikeItemsAt = (plan, seconds, { kmPerPixel = 0 } = {}) => {
   const scale = Number.isFinite(kmPerPixel) && kmPerPixel > 0 ? kmPerPixel : 0;
   if (plan.beam) return beamItemsAt(items, plan, seconds, scale);
   if (plan.pulse) return pulseItemsAt(items, plan, seconds, scale);
+  if (plan.swarm) return swarmItemsAt(items, plan, seconds, scale);
   // How large an aircraft is drawn: smaller where they have had to be drawn close together.
   const planeSize = scale > 0 ? clamp((plan.gapKm / scale) * 0.85, AIRCRAFT_PX[0], AIRCRAFT_PX[1]) : AIRCRAFT_PX[1];
   for (const entry of plan.units) {
